@@ -18,10 +18,21 @@ export const worldColor = (scene: Picture) => ({ '--world': scene === 'blank' ? 
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
-const SHOW_FILE: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Show in Finder', win32: 'Show in File Explorer' };
+/** The app that shows files, where every computer has the same one. */
+const FILES_APP: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Finder', win32: 'File Explorer' };
+const useFilesApp = () => useStore((s) => FILES_APP[s.platform]);
 
 /** What showing a file in its folder is called, by the name of the app that opens. */
-export const useShowFile = () => useStore((s) => SHOW_FILE[s.platform] ?? 'Show in folder');
+export const useShowFile = () => {
+  const app = useFilesApp();
+  return app ? `Show in ${app}` : 'Show in folder';
+};
+
+/** The same for opening a folder. */
+export const useOpenFolder = () => {
+  const app = useFilesApp();
+  return app ? `Open in ${app}` : 'Open folder';
+};
 
 /** Whether to show paths and technical details. */
 export const useAdvanced = () => useStore((s) => s.settings.mode !== 'default');
@@ -168,6 +179,18 @@ export function PlayButton({ instance, compact }: { instance: Instance; compact?
   );
 }
 
+/** Pins an instance above the others, or lets it go again. */
+export function PinButton({ instance }: { instance: Instance }) {
+  const { id, name, pinned } = instance;
+  const label = pinned ? 'Unpin' : 'Pin';
+  return (
+    <button
+      type="button" className={`btn pin ${pinned ? 'on' : ''}`} aria-label={`${label} ${name}`}
+      onClick={() => void attempt(xl.updateInstance(id, { pinned: !pinned }))}
+    >{pinned ? <PinOffIcon size={18} /> : <PinIcon size={18} />}{label}</button>
+  );
+}
+
 export function Face({ account, size }: { account?: Account; size: number }) {
   if (account?.face) return <img className="face" src={account.face} width={size} height={size} alt="" />;
   return (
@@ -200,6 +223,22 @@ export const ListIcon = ({ size = 16 }: { size?: number }) => (
 
 export const GridIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" /><path d="M4 12l16 0" /><path d="M12 4l0 16" /></svg>
+);
+
+export const PinIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" /><path d="M9 15l-4.5 4.5" /><path d="M14.5 4l5.5 5.5" /></svg>
+);
+
+export const PinOffIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 4.5l-3.25 3.25" /><path d="M9.182 9.182l-2.182 .818l-1.5 1.5l7 7l1.5 -1.5l.818 -2.182" /><path d="M16.25 12.25l3.25 -3.25" /><path d="M9 15l-4.5 4.5" /><path d="M14.5 4l5.5 5.5" /><path d="M3 3l18 18" /></svg>
+);
+
+export const StarIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873l-6.158 -3.245" /></svg>
+);
+
+export const StarFilledIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.243 7.34l-6.38 .925l-.113 .023a1 1 0 0 0 -.44 1.684l4.622 4.499l-1.09 6.355l-.013 .11a1 1 0 0 0 1.464 .944l5.706 -3l5.693 3l.1 .046a1 1 0 0 0 1.352 -1.1l-1.091 -6.355l4.624 -4.5l.078 -.085a1 1 0 0 0 -.633 -1.62l-6.38 -.926l-2.852 -5.78a1 1 0 0 0 -1.794 0l-2.853 5.78z" /></svg>
 );
 
 const PlayFilledIcon = () => (

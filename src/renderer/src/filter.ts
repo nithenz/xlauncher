@@ -11,6 +11,10 @@ export interface Choice<T extends string = string> {
   part?: string;
 }
 
+/** The starred choices as a part of their own, in the order of the list. */
+export const starredPart = <T extends string>(choices: Choice<T>[], starred: string[]): Choice<T>[] =>
+  choices.filter((c) => starred.includes(c.value)).map((c) => ({ ...c, part: 'Starred' }));
+
 /** Whether a word is in a text. A number has to begin where it does there, so "1.1" is not in "1.21.1". */
 function contains(text: string, word: string): boolean {
   const digit = /^\d/;

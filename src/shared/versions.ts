@@ -9,8 +9,8 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The eras of the releases, newest first, each with the version that ended it. */
+/** The eras before the current one, newest first, each with the version that ended it. */
 const ERAS = [['Modern', '26.1'], ['Legacy', '1.13'], ['Classic', '1.9'], ['Vintage', '1.7']] as const;
 
-/** Which era a release is from: "Classic" for 1.8.9, as that is before 1.9. The newest ones have none. */
-export const releaseEra = (release: string): string | undefined => ERAS.findLast(([, end]) => compareVersions(release, end) < 0)?.[0];
+/** Which era a release is from: "Classic" for 1.8.9, as that is before 1.9. */
+export const releaseEra = (release: string): string => ERAS.findLast(([, end]) => compareVersions(release, end) < 0)?.[0] ?? 'New';

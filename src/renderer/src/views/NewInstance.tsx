@@ -6,7 +6,7 @@ import { message, xl } from '../api';
 import type { Choice } from '../filter';
 import { day } from '../format';
 import { Select } from '../select';
-import { attempt, goBack, importPack, showInstance, useStore } from '../store';
+import { attempt, goBack, importPack, saveSettings, showInstance, useStore } from '../store';
 import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
@@ -20,6 +20,7 @@ const CLASSICS = ['1.21.11', '1.21.1', '1.20.1', '1.12.2'];
 
 export function NewInstance() {
   const ram = useStore((s) => s.settings.ram);
+  const starred = useStore((s) => s.settings.starredVersions);
   const [scene, setScene] = useState<Scene>('cherry');
   const [name, setName] = useState<string>();
   const [versions, setVersions] = useState<McVersion[]>();
@@ -106,7 +107,10 @@ export function NewInstance() {
           ) : (
             <>
               <Segmented label="Minecraft version" className="tall mono" value={mc} options={quick.map((v) => ({ value: v, label: v }))} onChange={setMc} />
-              <Select label="Every version" value={mc} choices={every} onChange={setMc} find="versions" first="Releases" hint={mc ? undefined : 'Loading versions'} />
+              <Select
+                label="Every version" value={mc} choices={every} onChange={setMc} find="versions" first="Releases" hint={mc ? undefined : 'Loading versions'}
+                starred={starred} onStar={(v, on) => saveSettings({ starredVersions: on ? [...starred, v] : starred.filter((s) => s !== v) })}
+              />
             </>
           )}
         </div>

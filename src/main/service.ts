@@ -12,6 +12,7 @@ import { Accounts, type Vault } from './core/auth';
 import * as content from './core/content';
 import { exists, folderSize, plainName, readJson, writeJson } from './core/files';
 import { ensureFiles, gate } from './core/http';
+import { instanceHash } from './core/instance-hash';
 import * as store from './core/instances';
 import * as java from './core/java';
 import { buildArguments, canQuickPlay, commandLines, nameParts, optionValue, prepare, TOKEN } from './core/launch';
@@ -41,6 +42,7 @@ const DEFAULTS: Settings = {
   compact: false,
   view: 'world',
   sort: 'played',
+  starredVersions: [],
   statusBar: false,
   ram: 4,
   jvmArgs: '',
@@ -397,7 +399,10 @@ export class Service {
     }),
 
     setSettings: async (patch) => {
-      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => k in DEFAULTS && typeof v === typeof DEFAULTS[k as keyof Settings]));
+      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => {
+        const usual = DEFAULTS[k as keyof Settings];
+        return k in DEFAULTS && typeof v === typeof usual && Array.isArray(v) === Array.isArray(usual);
+      }));
       this.settings = { ...this.settings, ...known };
       await this.saveConfig();
       this.settingsChanged(this.settings);
@@ -416,6 +421,11 @@ export class Service {
       await store.loadInstances();
       await this.saveConfig();
       this.emit('gameDir', { path: paths.root, label: this.label(paths.root) });
+    },
+
+    openGameDir: async () => {
+      const problem = await shell.openPath(paths.root);
+      if (problem) throw new Error(problem);
     },
 
     versions: versionList,
@@ -456,6 +466,7 @@ export class Service {
       return sure;
     },
     instanceSize: (id) => folderSize(store.gameDir(store.getInstance(id).id)),
+    instanceHash: (id) => instanceHash(store.getInstance(id)),
     openFolder: async (id, sub = 'root') => {
       const names = { root: '', mods: 'mods', saves: 'saves', screenshots: 'screenshots', logs: 'logs' };
       if (!(sub in names)) return;

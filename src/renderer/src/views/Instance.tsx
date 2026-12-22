@@ -3,7 +3,7 @@ import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, Log
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
-import { attempt, go, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
+import { attempt, go, installing, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
 import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
 import { LogFind } from './LogFind';
@@ -61,13 +61,36 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
   );
 }
 
+/**
+ * Shows the first characters, the way Git shortens a commit. The button copies all of it.
+ * It reads every mod, so it starts once the page is up, and nothing else there waits for it.
+ */
+function InstanceHash({ id, busy }: { id: string; busy: boolean }) {
+  // Halfway through an install it would stand for a setup nobody has.
+  const [hash] = useLoad(async () => (busy ? undefined : xl.instanceHash(id).catch(() => '')), [id, busy]);
+  if (!hash) {
+    const why = busy ? 'Known after the install' : hash === null ? 'Known after the first launch' : hash === '' ? "Couldn't be calculated" : 'Calculating';
+    return <span className="mono">{why}</span>;
+  }
+  return (
+    <div className="path">
+      <span className="grow mono selectable" title="The same for every instance with this Minecraft version, loader, mods, resource packs and shaders">{hash.slice(0, 7)}</span>
+      <button type="button" className="quiet tiny" aria-label="Copy hash" onClick={() => void attempt(xl.copyText(hash).then(() => toast('Hash copied.')))}>Copy</button>
+    </div>
+  );
+}
+
 function Details({ instance }: { instance: Instance }) {
   const { id } = instance;
+  const advanced = useAdvanced();
+  const busy = useStore((s) => !!installing(s.jobs, id));
   const [runtimes] = useLoad<Runtime[]>(() => xl.runtimes(), []);
   const [size] = useLoad(() => xl.instanceSize(id), [id]);
-  const groups: [title: string, facts: [label: string, value: string | undefined][]][] = [
+  const groups: [title: string, facts: [label: string, value: ReactNode][]][] = [
     ['Setup', [
       ['ID', id],
+      // The key makes it start over, so an old hash is never up while the next one is calculated.
+      ['Hash', advanced && <InstanceHash key={[id, instance.loaderVersion, busy].join()} id={id} busy={busy} />],
       ['Minecraft', instance.mc],
       ['Loader', [LOADER_NAMES[instance.loader], instance.loaderVersion].filter(Boolean).join(' ')],
       ['Runtime', javaLabel(instance, runtimes)],
@@ -89,7 +112,7 @@ function Details({ instance }: { instance: Instance }) {
           <section key={title}>
             <h2>{title}</h2>
             <dl className="facts">
-              {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className="mono selectable">{value}</dd></Fragment>)}
+              {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className={typeof value === 'string' ? 'mono selectable' : 'selectable'}>{value}</dd></Fragment>)}
             </dl>
           </section>
         ))}

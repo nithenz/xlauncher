@@ -10,3 +10,7 @@ function when(i: Instance, by: Settings['sort']): number {
 /** The latest first. */
 export const sortInstances = (instances: Instance[], by: Settings['sort']): Instance[] =>
   [...instances].sort((a, b) => when(b, by) - when(a, by));
+
+/** The pinned ones before the others. Both keep the order they are in. */
+export const pinnedFirst = (instances: Instance[]): Instance[] =>
+  [...instances.filter((i) => i.pinned), ...instances.filter((i) => !i.pinned)];

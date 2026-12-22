@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { sortInstances } from '@shared/sort';
+import { pinnedFirst, sortInstances } from '@shared/sort';
 import type { Instance, Session, Settings, WorldList } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
@@ -9,7 +9,7 @@ import { Select } from '../select';
 import {
   dismissSession, go, installing, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
 } from '../store';
-import { ArrowIcon, Chunk, GridIcon, ListIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useMac, worldColor } from '../ui';
+import { ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useMac, worldColor } from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -27,11 +27,11 @@ const ORDERS: Choice<Settings['sort']>[] = [
   { value: 'opened', label: 'Last opened' },
 ];
 
-/** The instances in the picked order, for the list and the grid. */
+/** The instances in the picked order, with the pinned ones first, for the list and the grid. */
 function useSorted(): Instance[] {
   const instances = useStore((s) => s.instances);
   const sort = useStore((s) => s.settings.sort);
-  return useMemo(() => sortInstances(instances, sort), [instances, sort]);
+  return useMemo(() => pinnedFirst(sortInstances(instances, sort)), [instances, sort]);
 }
 
 function openTab(id: string, tab: Tab) {
@@ -73,10 +73,10 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
 function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected: Instance) {
   const sort = useStore((s) => s.settings.sort);
 
-  // Coming back to a long list, the selected instance may be further down. Opening it or another order can move it too.
+  // Coming back to a long list, the selected instance may be further down. Opening it, pinning it or another order can move it too.
   useEffect(() => {
     list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [list, sort, selected.lastOpened]);
+  }, [list, sort, selected.lastOpened, selected.pinned]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -156,12 +156,15 @@ function useTag(instance: Instance): { text: string; live?: 'busy' | 'good' } {
   return { text: instance.mc };
 }
 
+const Pinned = () => <span className="pinned"><PinIcon size={14} /><span className="sr">Pinned</span></span>;
+
 function Row({ instance, on }: { instance: Instance; on: boolean }) {
   const tag = useTag(instance);
   return (
     <button type="button" className="row in-world" style={worldColor(instance.scene)} {...picks(instance, on)}>
       <Chunk scene={instance.scene} className="row-art" />
       <b className="clip">{instance.name}</b>
+      {instance.pinned && <Pinned />}
       <span className={`mono ${tag.live ?? ''}`}>{tag.text}</span>
     </button>
   );
@@ -196,7 +199,10 @@ function Actions({ instance }: { instance: Instance }) {
   const open = (tab: Tab) => () => openTab(instance.id, tab);
   return (
     <div className="stage-play">
-      <PlayButton instance={instance} />
+      <div>
+        <PlayButton instance={instance} />
+        <PinButton instance={instance} />
+      </div>
       <div>
         <button type="button" className="quiet" onClick={open('Mods')}>Mods</button>
         <button type="button" className="quiet" onClick={open('Console')}>Console</button>
@@ -351,6 +357,7 @@ function Tile({ instance, on }: { instance: Instance; on: boolean }) {
   return (
     <button type="button" className="tile in-world" style={worldColor(instance.scene)} {...picks(instance, on)}>
       <Chunk scene={instance.scene} />
+      {instance.pinned && <Pinned />}
       <span><b className="clip">{instance.name}</b><small>{versionLine(instance)}{tag.live && <>, <span className={tag.live}>{tag.text.toLowerCase()}</span></>}</small></span>
     </button>
   );

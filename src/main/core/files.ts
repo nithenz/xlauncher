@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
+import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 export async function exists(path: string): Promise<boolean> {
@@ -32,10 +32,25 @@ export async function writeFileSafe(path: string, data: string | Uint8Array): Pr
 export const writeJson = (path: string, value: unknown) =>
   writeFileSafe(path, JSON.stringify(value, null, 2));
 
-export async function hashFile(path: string, algorithm: 'sha1' | 'sha512' = 'sha1'): Promise<string> {
+export async function hashFile(path: string, algorithm: 'sha1' | 'sha256' | 'sha512' = 'sha1'): Promise<string> {
   const hash = createHash(algorithm);
   await pipeline(createReadStream(path), hash);
   return hash.digest('hex');
+}
+
+/** What Finder and Explorer leave in a folder just by showing it. */
+const LEFTOVERS = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
+/** A SHA-256 for the names and contents of all files in a folder, at any depth. */
+export async function hashFolder(dir: string): Promise<string> {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true });
+  const names = entries
+    .filter((e) => e.isFile() && !LEFTOVERS.has(e.name))
+    .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'))
+    .sort();
+  const files: [name: string, sha256: string][] = [];
+  await eachLimit(names, 16, async (name, i) => void (files[i] = [name, await hashFile(join(dir, name), 'sha256')]));
+  return createHash('sha256').update(JSON.stringify(files)).digest('hex');
 }
 
 /** Joins an untrusted relative path to a folder and refuses anything that would leave it. */
