@@ -5,7 +5,7 @@ import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
-import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad } from '../ui';
+import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
 import { LogFind } from './LogFind';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
@@ -401,6 +401,11 @@ function Options({ instance }: { instance: Instance }) {
   const [jvm, setJvm] = useState(instance.jvmArgs);
   const [game, setGame] = useState(instance.gameArgs);
   const save = (patch: Parameters<typeof xl.updateInstance>[1]) => void attempt(xl.updateInstance(id, patch));
+  const showFile = useShowFile();
+  const exportPack = async () => {
+    const path = await attempt(xl.exportPack(id));
+    if (path) toast(`Exported to ${path}`, false, { label: showFile, run: () => xl.showExport(path) });
+  };
 
   return (
     <main className="grow scroll">
@@ -447,7 +452,7 @@ function Options({ instance }: { instance: Instance }) {
             <p className="grow">{size === undefined ? 'Measuring its size.' : `Takes ${bytes(size)} on disk, not counting files shared between instances.`}</p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => void attempt(xl.duplicateInstance(id)).then((copy) => copy && go({ page: 'instance', id: copy.id, tab: 'Options' }))}>Duplicate</button>
-              <button type="button" className="btn" onClick={() => void attempt(xl.exportPack(id)).then((path) => path && toast(`Exported to ${path}`))}>Export as .mrpack</button>
+              <button type="button" className="btn" onClick={() => void exportPack()}>Export as .mrpack</button>
             </div>
           </div>
           <div className="ruled">

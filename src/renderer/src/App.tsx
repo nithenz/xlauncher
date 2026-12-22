@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
 import { sceneColor } from './chunk';
-import { dismiss, go, importPack, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
+import { attempt, dismiss, go, importPack, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
 import { Discover } from './views/Discover';
@@ -96,8 +96,14 @@ function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
     <div className="toasts" role="status">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast ${t.bad ? 'failed' : ''}`}><span className="grow selectable">{t.text}</span><button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>✕</button></div>
+      {toasts.map(({ id, text, bad, action }) => (
+        <div key={id} className={`toast ${bad ? 'failed' : ''}`}>
+          <div className="grow">
+            <span className="selectable">{text}</span>
+            {action && <button type="button" className="link" onClick={() => void attempt(action.run)}>{action.label}</button>}
+          </div>
+          <button type="button" className="close" aria-label="Dismiss" onClick={() => dismiss(id)}>✕</button>
+        </div>
       ))}
     </div>
   );
