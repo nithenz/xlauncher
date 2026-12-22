@@ -111,6 +111,7 @@ function Content({ instance }: { instance: Instance }) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string[]>([]);
   const { label, one } = KINDS.find((k) => k.value === kind)!;
+  const noLoader = kind === 'mod' && instance.loader === 'vanilla';
 
   useEffect(() => {
     let live = true;
@@ -147,15 +148,19 @@ function Content({ instance }: { instance: Instance }) {
     <main className="column">
       <div className="tools">
         <Segmented label="Kind" value={kind} options={KINDS} onChange={setKind} />
-        <label htmlFor="mod-q" className="sr">Filter {label.toLowerCase()}</label>
-        <input id="mod-q" className="line-input" placeholder={`Filter ${label.toLowerCase()}`} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+        {items?.length ? (
+          <>
+            <label htmlFor="mod-q" className="sr">Filter {label.toLowerCase()}</label>
+            <input id="mod-q" className="line-input" placeholder={`Filter ${label.toLowerCase()}`} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+          </>
+        ) : <div className="grow" />}
         {updates.length > 0 && (
           <button type="button" className="btn get" disabled={busy.length > 0} onClick={() => void update(updates.map((u) => u.file))}>
             {busy.length ? 'Updating' : `Update ${updates.length} ${updates.length === 1 ? one : `${one}s`}`}
           </button>
         )}
-        <button type="button" className="btn" onClick={() => void attempt(xl.addLocalContent(id, kind)).then((n) => (n ? reload() : undefined))}>From a file</button>
-        <button type="button" className="btn pri" disabled={kind === 'mod' && instance.loader === 'vanilla'} onClick={() => go({ page: 'discover', target: id })}>Add {label.toLowerCase()}</button>
+        <button type="button" className="btn" disabled={noLoader} onClick={() => void attempt(xl.addLocalContent(id, kind)).then((n) => (n ? reload() : undefined))}>From a file</button>
+        <button type="button" className="btn pri" disabled={noLoader} onClick={() => go({ page: 'discover', target: id })}>Add {label.toLowerCase()}</button>
       </div>
       <div className="grow scroll pad">
         {shown.length > 0 && (
@@ -201,7 +206,7 @@ function Content({ instance }: { instance: Instance }) {
         {items && !shown.length && (
           <p className="note">
             {items.length ? `Nothing here matches that. Add ${label.toLowerCase()} searches Modrinth.`
-              : kind === 'mod' && instance.loader === 'vanilla' ? 'Vanilla Minecraft has no mod loader. Make an instance with Fabric, Forge or NeoForge to use mods.'
+              : noLoader ? 'Vanilla Minecraft has no mod loader. Make an instance with Fabric, Forge or NeoForge to use mods.'
               : `No ${one}s yet. Add some from Modrinth or from a file.`}
           </p>
         )}
