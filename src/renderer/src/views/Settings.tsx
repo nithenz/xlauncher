@@ -18,11 +18,14 @@ const ACCENTS: [SettingsType['accent'], string, string, string][] = [
   ['orange', 'Orange', '#ff8a3d', '#b84a00'], ['blue', 'Blue', '#6aa5ff', '#0b57d0'],
 ];
 
+/** The list from the last visit, so the next one starts with it and not with an empty space. */
+let lastRuntimes: Runtime[] | undefined;
+
 /** The Java runtimes. The advanced view also looks through the computer for more, now and then while this page can be seen. */
 function useRuntimes(advanced: boolean) {
-  const [runtimes, setRuntimes] = useState<Runtime[]>();
+  const [runtimes, setRuntimes] = useState(lastRuntimes);
   const [detecting, setDetecting] = useState(false);
-  const show = (list?: Runtime[]) => list && setRuntimes(list);
+  const show = (list?: Runtime[]) => list && setRuntimes((lastRuntimes = list));
   const reload = () => void attempt(xl.runtimes()).then(show);
   useEffect(reload, []);
   useEffect(() => {
@@ -61,6 +64,7 @@ export function Settings() {
   const [signingIn, setSigningIn] = useState(false);
   const advanced = useAdvanced();
   const [runtimes, reload, detecting, detect] = useRuntimes(advanced);
+  const [allRuntimes, setAllRuntimes] = useState(false);
   const [jvm, setJvm] = useState(settings.jvmArgs);
   const [game, setGame] = useState(settings.gameArgs);
   const light = document.documentElement.dataset.theme === 'light';
@@ -71,7 +75,8 @@ export function Settings() {
     return instances.filter((i) => i.java === r.id || (i.java === 'auto' && newest && i.javaMajor === r.major));
   };
   // What else is on this computer is a detail, unless an instance runs on it.
-  const shown = runtimes?.filter((r) => !r.found || advanced || users(r).length);
+  const listed = runtimes?.filter((r) => !r.found || advanced || users(r).length);
+  const shown = allRuntimes ? listed : listed?.slice(0, 4);
   const toggles: [keyof SettingsType, string][] = [
     ['checkFiles', 'Check game files before launch'], ['tray', `Keep XLauncher in the ${bar}`], ['openConsole', 'Open the console'],
     ['pauseDownloads', 'Pause downloads while playing'], ['hideWhilePlaying', 'Hide this window while playing'],
@@ -159,19 +164,24 @@ export function Settings() {
                 })}>Add runtime</button>
               </div>
             </div>
-            {shown?.length ? (
-              <div className={shown.length > 8 ? 'scroll eight' : undefined}>
-                <table className="table">
-                  <thead><tr>
-                    <th scope="col" style={{ width: '18%' }}>Runtime</th><th scope="col" style={{ width: '24%' }}>Build</th><th scope="col">Installed by</th>
-                    <th scope="col" style={{ width: '20%' }}>Used by</th><th scope="col" style={{ width: 80 }}><span className="sr">Remove</span></th>
-                  </tr></thead>
-                  <tbody>
-                    {shown.map((r) => <RuntimeRow key={r.id} runtime={r} users={users(r)} onRemoved={reload} />)}
-                  </tbody>
-                </table>
-              </div>
-            ) : shown && <p className="mid">None yet. The right one is downloaded when you first play a version.</p>}
+            <div className="runtimes">
+              {shown?.length ? (
+                <div className={shown.length > 8 ? 'scroll' : undefined}>
+                  <table className="table">
+                    <thead><tr>
+                      <th scope="col" style={{ width: '18%' }}>Runtime</th><th scope="col" style={{ width: '24%' }}>Build</th><th scope="col">Installed by</th>
+                      <th scope="col" style={{ width: '20%' }}>Used by</th><th scope="col" style={{ width: 80 }}><span className="sr">Remove</span></th>
+                    </tr></thead>
+                    <tbody>
+                      {shown.map((r) => <RuntimeRow key={r.id} runtime={r} users={users(r)} onRemoved={reload} />)}
+                    </tbody>
+                  </table>
+                </div>
+              ) : shown && <p className="mid">None yet. The right one is downloaded when you first play a version.</p>}
+              {listed && listed.length > 4 && (
+                <button type="button" className="link" onClick={() => setAllRuntimes(!allRuntimes)}>{allRuntimes ? 'Show less' : 'Show more'}</button>
+              )}
+            </div>
           </section>
           <section><Memory id="set-ram" label="Memory for new instances" heading value={settings.ram} onChange={(ram) => saveSettings({ ram })} /></section>
           <section>
