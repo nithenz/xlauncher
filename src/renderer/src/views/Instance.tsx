@@ -399,6 +399,7 @@ function Options({ instance }: { instance: Instance }) {
   const [size] = useLoad(() => xl.instanceSize(id), [id]);
   const [name, setName] = useState(instance.name);
   const [jvm, setJvm] = useState(instance.jvmArgs);
+  const [game, setGame] = useState(instance.gameArgs);
   const save = (patch: Parameters<typeof xl.updateInstance>[1]) => void attempt(xl.updateInstance(id, patch));
 
   return (
@@ -427,6 +428,13 @@ function Options({ instance }: { instance: Instance }) {
             <textarea id="opt-jvm" className="field" rows={3} spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
               onChange={(e) => setJvm(e.target.value)} onBlur={() => jvm !== instance.jvmArgs && save({ jvmArgs: jvm })} />
           </Field>
+          {/* A detail, unless it changes how this instance starts. */}
+          {(advanced || instance.gameArgs) && (
+            <Field id="opt-game" label="Game arguments">
+              <textarea id="opt-game" className="field" rows={3} spellCheck={false} placeholder="Options for Minecraft itself, such as --fullscreen" value={game}
+                onChange={(e) => setGame(e.target.value)} onBlur={() => game !== instance.gameArgs && save({ gameArgs: game })} />
+            </Field>
+          )}
           <div className="stack">
             <span className="label" id="opt-look">World look</span>
             <div className="looks" role="group" aria-labelledby="opt-look">

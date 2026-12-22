@@ -24,7 +24,7 @@ export async function loadInstances(): Promise<void> {
     const saved = await readJson<Instance>(join(paths.instances, name, 'instance.json'));
     if (!saved?.name || !saved.mc || !LOADERS.includes(saved.loader)) continue;
     // The folder name is the id, so a folder copied by hand becomes its own instance.
-    all.set(name, { ...saved, id: name, scene: SCENES.includes(saved.scene) ? saved.scene : 'meadow' });
+    all.set(name, { ...saved, gameArgs: saved.gameArgs ?? '', id: name, scene: SCENES.includes(saved.scene) ? saved.scene : 'meadow' });
   }
   changed();
 }
@@ -60,6 +60,7 @@ export function cleanPatch(patch: InstancePatch): InstancePatch {
   if (typeof patch.java === 'string') out.java = patch.java;
   if (patch.window && /^(default|fullscreen|\d{3,5}x\d{3,5})$/.test(patch.window)) out.window = patch.window;
   if (typeof patch.jvmArgs === 'string') out.jvmArgs = patch.jvmArgs.trim();
+  if (typeof patch.gameArgs === 'string') out.gameArgs = patch.gameArgs.trim();
   return out;
 }
 
@@ -78,6 +79,7 @@ export async function createInstance(
     java: 'auto',
     window: 'default',
     jvmArgs: '',
+    gameArgs: '',
     playtime: 0,
     ...extra,
     ...cleanPatch({ ram: input.ram }),

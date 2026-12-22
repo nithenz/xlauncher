@@ -29,7 +29,10 @@ export interface Instance {
   /** 'auto', or the id of a runtime from the runtimes list. */
   java: string;
   window: WindowSize;
+  /** For Java. Goes before the main class. */
   jvmArgs: string;
+  /** For Minecraft. Goes after the main class. */
+  gameArgs: string;
   created: number;
   lastPlayed?: number;
   lastWorld?: string;
@@ -50,7 +53,7 @@ export interface NewInstance {
 }
 
 export type InstancePatch = Partial<
-  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs'>
+  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs' | 'gameArgs'>
 >;
 
 export interface Settings {
@@ -67,6 +70,7 @@ export interface Settings {
   statusBar: boolean;
   ram: number;
   jvmArgs: string;
+  gameArgs: string;
   window: WindowSize;
   checkFiles: boolean;
   tray: boolean;

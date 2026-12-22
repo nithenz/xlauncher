@@ -42,6 +42,7 @@ const DEFAULTS: Settings = {
   statusBar: false,
   ram: 4,
   jvmArgs: '',
+  gameArgs: '',
   window: 'default',
   checkFiles: true,
   tray: true,
@@ -220,6 +221,7 @@ export class Service {
         prepared, player, gameDir, quickPlay,
         ram: instance.ram,
         jvmArgs: instance.jvmArgs || this.settings.jvmArgs,
+        gameArgs: instance.gameArgs || this.settings.gameArgs,
         window: instance.window === 'default' ? this.settings.window : instance.window,
         launcherVersion: app.getVersion(),
       });

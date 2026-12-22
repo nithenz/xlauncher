@@ -25,7 +25,7 @@ const input = (version: VersionJson, extra: Partial<LaunchInput> = {}): LaunchIn
     classpath: ['/a b/one.jar', '/two.jar'], nativesDir: '/natives', assetsDir: '/assets',
   },
   player: { name: 'mossbyte', uuid: 'id', token: 'secret', xuid: '', clientId: '', demo: false },
-  gameDir: '/games/my world', ram: 6, jvmArgs: '', window: 'default', quickPlay: {}, launcherVersion: '1', ...extra,
+  gameDir: '/games/my world', ram: 6, jvmArgs: '', gameArgs: '', window: 'default', quickPlay: {}, launcherVersion: '1', ...extra,
 });
 
 describe('launch command', () => {
@@ -62,20 +62,25 @@ describe('launch command', () => {
       '-Xmx6G', '-Xdock:name=Minecraft', '-Dkey.more=1', '--add-exports', 'a/b=c', '-cp', '/a b/one.jar:/two.jar',
     ]);
   });
-  it('gives the game the options that are for the game', () => {
-    const args = buildArguments(input(modern, { jvmArgs: '--username Kit -Dx=1 --width=800 --extra "a b"', window: '1280x720' }));
+  it('replaces its own game options with the ones the person typed', () => {
+    const args = buildArguments(input(modern, { jvmArgs: '-Dx=1', gameArgs: '--username Kit --width=800 --extra "a b"', window: '1280x720' }));
     expect(args.slice(args.indexOf('Main'))).toEqual(['Main', '--username', 'Kit', '--accessToken', 'secret', '--width=800', '--height', '720', '--extra', 'a b']);
     expect(args.slice(0, 3)).toEqual(['-Xms1G', '-Dx=1', '-Xmx6G']);
     expect(optionValue(args, '--username')).toBe('Kit');
     expect(optionValue(args, '--width')).toBe('800');
     expect(optionValue(args, '--missing')).toBeUndefined();
-    expect(buildArguments(input(modern, { jvmArgs: '-Dx=1 loose' })).at(-1)).toBe('loose');
     // Without Java options, Mojang's suggested ones still apply.
-    expect(buildArguments(input(modern, { jvmArgs: '--username Kit' }))).toContain('-XX:+UseZGC');
+    expect(buildArguments(input(modern, { gameArgs: '--username Kit' }))).toContain('-XX:+UseZGC');
+  });
+  it('keeps Java and game options in the part they were typed for', () => {
+    const args = buildArguments(input(modern, { jvmArgs: '--username Kit', gameArgs: '-Xmx2G' }));
+    const main = args.indexOf('Main');
+    expect(args.slice(0, main)).toEqual(expect.arrayContaining(['--username', 'Kit', '-Xmx6G']));
+    expect(args.slice(main)).toEqual(['Main', '--username', 'mossbyte', '--accessToken', 'secret', '-Xmx2G']);
   });
   it('adds a tweak class after the one of the loader', () => {
     const forge: VersionJson = { ...legacy, minecraftArguments: '--username ${auth_player_name} --tweakClass Forge' };
-    const args = buildArguments(input(forge, { jvmArgs: '--tweakClass OptiFine --username Kit' }));
+    const args = buildArguments(input(forge, { gameArgs: '--tweakClass OptiFine --username Kit' }));
     expect(args.slice(args.indexOf('Main'))).toEqual(['Main', '--username', 'Kit', '--tweakClass', 'Forge', '--tweakClass', 'OptiFine']);
   });
   it('opens worlds and servers directly, and sets the window size', () => {

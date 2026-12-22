@@ -228,8 +228,6 @@ function groupOptions(args: string[]): string[][] {
   return options;
 }
 
-/** Java's options with two dashes. All others with two are the game's. */
-const JAVA_OPTION = /^--(add-\w+|(enable|illegal)-[\w-]+|[\w-]+-path|limit-modules|patch-module|finalization|sun-misc-unsafe-memory-access)(=|$)/;
 /** Options that add to each other instead of replacing the one before, and the paths that the game can't start without. */
 const ADDS_UP = /^--(add-\w+|enable-native-access|patch-module|[\w-]+-path|tweakClass)(=|$)/;
 /** Other names for the same setting. */
@@ -265,6 +263,7 @@ export interface LaunchInput {
   gameDir: string;
   ram: number;
   jvmArgs: string;
+  gameArgs: string;
   window: WindowSize;
   quickPlay: QuickPlay;
   launcherVersion: string;
@@ -324,12 +323,9 @@ export function buildArguments(input: LaunchInput): string[] {
       typeof a === 'string' ? [a] : allowed(a.rules, target, features) ? ([] as string[]).concat(a.value) : [],
     );
 
-  // Java's options go before the main class and the game's go after it, but people type both in the same field.
-  const own = groupOptions(splitArguments(input.jvmArgs).map(fill));
-  // A loose word would be taken for the main class by Java. The game ignores it.
-  const isGame = ([name = '']: string[]) => (name.startsWith('--') ? !JAVA_OPTION.test(name) : !name.startsWith('-'));
-  const ownJvm = own.filter((o) => !isGame(o));
-  const ownGame = own.filter(isGame);
+  // Java's options go before the main class and the game's go after it. What a person typed replaces the same option there.
+  const ownJvm = groupOptions(splitArguments(input.jvmArgs).map(fill));
+  const ownGame = groupOptions(splitArguments(input.gameArgs).map(fill));
   // Mojang's suggested tuning only applies when the person has none of their own.
   const tuning = ownJvm.length ? ownJvm.flat() : flatten(version.arguments?.['default-user-jvm']).map(fill);
   const taken = new Set(ownJvm.map(optionKey));

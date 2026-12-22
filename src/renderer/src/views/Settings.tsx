@@ -62,6 +62,7 @@ export function Settings() {
   const advanced = useAdvanced();
   const [runtimes, reload, detecting, detect] = useRuntimes(advanced);
   const [jvm, setJvm] = useState(settings.jvmArgs);
+  const [game, setGame] = useState(settings.gameArgs);
   const light = document.documentElement.dataset.theme === 'light';
   const bar = platform === 'darwin' ? 'menu bar' : 'tray';
 
@@ -178,6 +179,14 @@ export function Settings() {
             <input id="set-jvm" className="field mono fine" spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
               onChange={(e) => setJvm(e.target.value)} onBlur={() => jvm !== settings.jvmArgs && saveSettings({ jvmArgs: jvm.trim() })} />
           </section>
+          {/* A detail, unless it changes how games start. */}
+          {(advanced || settings.gameArgs) && (
+            <section>
+              <h2><label htmlFor="set-game">Game arguments</label></h2>
+              <input id="set-game" className="field mono fine" spellCheck={false} placeholder="Options for Minecraft itself, such as --fullscreen" value={game}
+                onChange={(e) => setGame(e.target.value)} onBlur={() => game !== settings.gameArgs && saveSettings({ gameArgs: game.trim() })} />
+            </section>
+          )}
           <section>
             <h2><label htmlFor="set-size">Game window</label></h2>
             <WindowSizeSelect id="set-size" value={settings.window} onChange={(window) => saveSettings({ window })} />
