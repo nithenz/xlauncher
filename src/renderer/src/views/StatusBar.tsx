@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Instance, Runtime } from '@shared/types';
 import { xl } from '../api';
-import { go, openAbout, selectedInstance, showWorld, useStore } from '../store';
+import { go, openAbout, selectedInstance, showInstance, useStore } from '../store';
 
 interface Activity {
   id: string;
@@ -18,13 +18,13 @@ function useActivity(): Activity[] {
     ...Object.values(sessions).filter((s) => s.phase !== 'ended').map((s) => ({
       id: s.instanceId,
       text: s.phase === 'running' ? `${name(s.instanceId)} is running` : `Starting ${name(s.instanceId)} ${s.pct}%`,
-      open: () => showWorld(s.instanceId),
+      open: () => showInstance(s.instanceId),
       playing: s.phase === 'running',
     })),
     ...Object.values(jobs).filter((j) => j.state === 'running' || j.state === 'paused').map((j) => ({
       id: j.id,
       text: j.state === 'paused' ? `${j.title} waits for the game` : `Installing ${j.title} ${j.pct}%`,
-      open: j.instanceId ? () => showWorld(j.instanceId) : undefined,
+      open: j.instanceId ? () => showInstance(j.instanceId!) : undefined,
     })),
   ];
 }
