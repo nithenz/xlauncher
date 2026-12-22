@@ -7,6 +7,8 @@ export interface Choice<T extends string = string> {
   keywords?: string;
   /** Choices of one group come after each other, under its name. */
   group?: string;
+  /** A part of the group, with its own heading while nothing is searched for. Its choices come after each other too. */
+  part?: string;
 }
 
 /** Whether a word is in a text. A number has to begin where it does there, so "1.1" is not in "1.21.1". */

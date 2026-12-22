@@ -87,11 +87,13 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
     const all: { kind?: string; from: number; rows: Choice<T>[] }[] = [];
     found.forEach((choice, n) => {
       const last = all.at(-1);
-      if (last && last.kind === choice.group) last.rows.push(choice);
-      else all.push({ kind: choice.group, from: n, rows: [choice] });
+      // A search puts the best match first, which can be from any part.
+      const kind = (!query && choice.part) || (group ? undefined : choice.group);
+      if (last && last.kind === kind) last.rows.push(choice);
+      else all.push({ kind, from: n, rows: [choice] });
     });
     return all;
-  }, [found]);
+  }, [found, group, query]);
 
   const pick = (n: number) => {
     const choice = found[n];
@@ -226,7 +228,7 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
           const options = rows.map((choice, i) => (
             <Row key={choice.value} id={`${id}-${from + i}`} n={from + i} choice={choice} active={from + i === active} picked={choice.value === value} />
           ));
-          return kind && !group
+          return kind
             ? <div key={kind} role="group" aria-label={kind}><div className="kind" role="presentation">{kind}</div>{options}</div>
             : options;
         })}

@@ -160,7 +160,7 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .switch[aria-checked='true'] span { background: var(--on); transform: translateX(18px); }
 .field { height: 44px; padding: 0 12px; border: 1px solid var(--line2); border-radius: var(--r2); background: var(--bg); font-size: 15px; width: 100%; }
 .field.small { height: 36px; font-size: 13px; }
-.select { display: flex; align-items: center; gap: 10px; transition: background-color .15s, border-color .15s; }
+.select { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; transition: background-color .15s, border-color .15s; }
 .select:hover:not(:disabled), .select[aria-expanded='true'] { background: var(--raise); }
 .select[aria-expanded='true'] { border-color: var(--edge); }
 .select:disabled, .select .hint { color: var(--mid); }
@@ -503,7 +503,9 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .menu[data-side='above'] > header { border-top: 1px solid var(--line2); border-bottom: 0; }
 .menu input { width: 100%; height: 36px; padding: 0 10px; border: 0; outline: 0; background: transparent; font-size: 15px; }
 .menu > [role='listbox'] { flex: 1; min-height: 0; padding: 6px; overflow: hidden auto; overscroll-behavior: contain; scroll-padding: 6px; outline: 0; }
+/* Padding would leave a gap above the headings, where rows show through. */
 .menu > [role='listbox']:has([role='group']) { padding-top: 0; scroll-padding-top: 32px; }
+.menu > [role='listbox']:has([role='group']) > [role='option']:first-child { margin-top: 6px; }
 .menu [role='option'] { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px; border-radius: var(--r2); font-variant-numeric: tabular-nums; cursor: pointer; }
 .menu .at { background: var(--wash); }
 .menu [aria-selected='true'] { color: var(--acc); }
