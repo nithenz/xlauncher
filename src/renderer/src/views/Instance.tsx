@@ -451,7 +451,7 @@ function Options({ instance }: { instance: Instance }) {
           <div className="ruled">
             <p className="grow">{size === undefined ? 'Measuring its size.' : `Takes ${bytes(size)} on disk, not counting files shared between instances.`}</p>
             <div className="actions">
-              <button type="button" className="btn" onClick={() => void attempt(xl.duplicateInstance(id)).then((copy) => copy && go({ page: 'instance', id: copy.id, tab: 'Options' }))}>Duplicate</button>
+              <button type="button" className="btn" onClick={() => void attempt(xl.duplicateInstance(id)).then((copy) => copy && go({ page: 'instance', id: copy.id, tab: 'Options' }))}>Fork</button>
               <button type="button" className="btn" onClick={() => void exportPack()}>Export as .mrpack</button>
             </div>
           </div>
