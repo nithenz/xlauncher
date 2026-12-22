@@ -50,12 +50,12 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefi
   return [value, useCallback(() => setRound((n) => n + 1), [])];
 }
 
-/** Runs something on Escape, unless what is open on top or has the focus uses the key itself. */
+/** Runs something on Escape, unless what is open on top or has the focus uses the key itself. Holding the key down does it only once. */
 export function useEscape(run: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.dialog) return;
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || s.palette || s.dialog) return;
       leaveField();
       run();
     };
@@ -162,7 +162,8 @@ export function Memory({ id, label, value, onChange, heading }: { id: string; la
   );
 }
 
-export function PlayButton({ instance, compact }: { instance: Instance; compact?: boolean }) {
+/** Named says which instance it is for, where nothing else does. */
+export function PlayButton({ instance, compact, named }: { instance: Instance; compact?: boolean; named?: boolean }) {
   const session = useStore((s) => s.sessions[instance.id]);
   const job = useStore((s) => installing(s.jobs, instance.id));
   const phase = phaseOf(session);
@@ -173,7 +174,7 @@ export function PlayButton({ instance, compact }: { instance: Instance; compact?
       type="button" className={`play ${compact ? 'compact' : ''} ${phase === 'running' ? 'stop' : ''}`} disabled={!!job || phase === 'launching'}
       onClick={() => (phase === 'running' ? stop(instance.id) : play(instance.id))}
     >
-      <span>{label}</span>
+      <span className="clip">{label}{named && ` ${instance.name}`}</span>
       {pct !== undefined ? <span className="mono">{pct}%</span> : phase === 'running' ? <StopFilledIcon /> : <PlayFilledIcon />}
     </button>
   );

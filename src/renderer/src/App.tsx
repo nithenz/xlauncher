@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
 import { sceneColor } from './chunk';
-import { attempt, dismiss, go, importPack, leaveField, openPalette, selectedInstance, tabOf, TABS, useStore } from './store';
+import { attempt, dismiss, go, importPack, leaveField, nextInstance, openLibrary, openPalette, tabOf, TABS, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
 import { Discover } from './views/Discover';
@@ -24,7 +24,7 @@ export function App() {
   const { ready, settings, route, instances, palette, dialog, platform } = useStore();
   const systemLight = useSyncExternalStore(watchLight, () => lightQuery.matches);
   const light = settings.theme === 'light' || (settings.theme === 'system' && systemLight);
-  const selected = useStore(selectedInstance);
+  const next = useStore(nextInstance);
   const forked = typeof dialog === 'object' ? instances.find((i) => i.id === dialog.fork) : undefined;
   const shown = route.page === 'instance' ? instances.find((i) => i.id === route.id) : undefined;
 
@@ -33,7 +33,7 @@ export function App() {
     theme: light ? 'light' : 'dark', accent: settings.accent, corners: settings.corners,
     density: settings.compact ? 'compact' : 'default',
   });
-  document.documentElement.style.setProperty('--world', sceneColor((shown ?? selected)?.scene ?? 'meadow'));
+  document.documentElement.style.setProperty('--world', sceneColor((shown ?? next)?.scene ?? 'meadow'));
 
   useEffect(() => {
     const over = (e: DragEvent) => e.preventDefault();
@@ -76,10 +76,10 @@ function Titlebar() {
   return (
     // A click with the mouse leaves no focus behind, or the page wouldn't get Enter and the arrow keys.
     <header className="titlebar" onClick={(e) => e.detail && leaveField()}>
-      <button type="button" className="home" aria-label="Home" onClick={() => go({ page: 'library' })}><Glyph size={20} /></button>
+      <button type="button" className="home" aria-label="Home" onClick={openLibrary}><Glyph size={20} /></button>
       <nav aria-label="Main">
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => go({ page: id })}>{label}</button>
+          <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => (id === 'library' ? openLibrary() : go({ page: id }))}>{label}</button>
         ))}
       </nav>
       <div className="grow" />
