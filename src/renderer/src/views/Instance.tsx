@@ -97,7 +97,7 @@ function Content({ instance }: { instance: Instance }) {
     set(on);
     await xl.toggleContent(id, kind, item.file, on).catch((e: unknown) => {
       set(!on);
-      toast(e instanceof Error ? e.message : String(e));
+      toast(e instanceof Error ? e.message : String(e), true);
     });
   };
 
@@ -108,7 +108,7 @@ function Content({ instance }: { instance: Instance }) {
         <label htmlFor="mod-q" className="sr">Filter {label.toLowerCase()}</label>
         <input id="mod-q" className="line-input" placeholder={`Filter ${label.toLowerCase()}`} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
         {updates.length > 0 && (
-          <button type="button" className="btn" disabled={busy.length > 0} onClick={() => void update(updates.map((u) => u.file))}>
+          <button type="button" className="btn get" disabled={busy.length > 0} onClick={() => void update(updates.map((u) => u.file))}>
             {busy.length ? 'Updating' : `Update ${updates.length} ${updates.length === 1 ? one : `${one}s`}`}
           </button>
         )}
@@ -137,7 +137,7 @@ function Content({ instance }: { instance: Instance }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span className="clip" title={i.version}>{i.version || '—'}</span>
                       {i.update && (
-                        <button type="button" className="btn tiny" style={{ flex: '0 1 auto', minWidth: 0 }} disabled={busy.length > 0} title={i.update.version} onClick={() => void update([i.file])}>
+                        <button type="button" className="btn tiny get" style={{ flex: '0 1 auto', minWidth: 0 }} disabled={busy.length > 0} title={i.update.version} onClick={() => void update([i.file])}>
                           <span className="clip">Get {i.update.version}</span>
                         </button>
                       )}
@@ -145,7 +145,7 @@ function Content({ instance }: { instance: Instance }) {
                   </td>
                   <td>{i.source}</td>
                   <td>
-                    <button type="button" className="quiet tiny" aria-label={`Remove ${i.name}`}
+                    <button type="button" className="quiet tiny danger" aria-label={`Remove ${i.name}`}
                       onClick={() => void attempt(xl.removeContent(id, kind, i.file)).then((gone) => gone && setItems((list) => list?.filter((x) => x.file !== i.file)))}>
                       Remove
                     </button>
@@ -181,7 +181,7 @@ function Worlds({ instance, list, reload }: { instance: Instance; list?: WorldLi
               {w.kind === 'Server' ? `Server at ${w.id}.` : (
                 <>
                   {w.kind}. {w.lastPlayed ? `Last played ${dayInline(w.lastPlayed)}. ` : ''}
-                  {w.lastBackup ? `Backed up ${dayInline(w.lastBackup)}.` : 'No backup yet.'}
+                  {w.lastBackup ? `Backed up ${dayInline(w.lastBackup)}.` : <span className="warn">No backup yet.</span>}
                 </>
               )}
             </p>
@@ -352,7 +352,7 @@ function Options({ instance }: { instance: Instance }) {
           </div>
           <div className="ruled">
             <p className="grow">Deleting removes the mods, worlds and screenshots in this instance.</p>
-            <button type="button" className="btn" onClick={() => void attempt(xl.deleteInstance(id)).then((gone) => gone && go({ page: 'library' }))}>Delete instance</button>
+            <button type="button" className="btn danger" onClick={() => void attempt(xl.deleteInstance(id)).then((gone) => gone && go({ page: 'library' }))}>Delete instance</button>
           </div>
         </div>
       </div>

@@ -28,12 +28,14 @@ import { BUILD_FILE, fingerprint } from './fingerprint';
 interface Config {
   settings?: Partial<Settings>;
   gameDir?: string;
+  /** Set since there is an accent that follows the world. */
+  worldAccent?: true;
 }
 
 const DEFAULTS: Settings = {
   mode: 'default',
   theme: 'dark',
-  accent: 'mono',
+  accent: 'world',
   corners: 'squared',
   compact: false,
   view: 'world',
@@ -110,6 +112,8 @@ export class Service {
     const config = await readJson<Config>(this.configFile);
     const memory = Math.round(os.totalmem() / 1024 ** 3);
     this.settings = { ...DEFAULTS, ram: Math.max(2, Math.min(4, Math.floor(memory / 2))), ...config?.settings };
+    // Black and white used to be what everyone started with, so an older file doesn't say it was picked.
+    if (!config?.worldAccent && this.settings.accent === 'mono') this.settings.accent = DEFAULTS.accent;
     await setRoot(config?.gameDir ?? this.defaultDir).catch(() => setRoot(this.defaultDir));
     await store.loadInstances();
     await this.accounts.load();
@@ -126,7 +130,7 @@ export class Service {
   }
 
   private saveConfig() {
-    return writeJson(this.configFile, { settings: this.settings, gameDir: paths.root } satisfies Config);
+    return writeJson(this.configFile, { settings: this.settings, gameDir: paths.root, worldAccent: true } satisfies Config);
   }
 
   private async countPlaytime(): Promise<void> {

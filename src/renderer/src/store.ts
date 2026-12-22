@@ -18,7 +18,7 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   selected: string;
   palette: boolean;
   aboutOpen: boolean;
-  toasts: { id: number; text: string }[];
+  toasts: { id: number; text: string; bad: boolean }[];
 }
 
 export const useStore = create<State>(() => ({
@@ -46,10 +46,10 @@ export const useStore = create<State>(() => ({
 const { setState: set, getState: get } = useStore;
 
 let toastId = 0;
-export function toast(text: string) {
+export function toast(text: string, bad = false) {
   if (get().toasts.some((t) => t.text === text)) return;
   const id = ++toastId;
-  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text }] }));
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
   setTimeout(() => dismiss(id), 8000);
 }
 export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
@@ -59,7 +59,7 @@ export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise
   try {
     return await (typeof work === 'function' ? work() : work);
   } catch (error) {
-    toast(message(error));
+    toast(message(error), true);
     return undefined;
   }
 }
@@ -156,7 +156,7 @@ export async function start() {
       }
       case 'job': {
         const job = payload as Job;
-        if (job.state === 'failed' && job.error) toast(`${job.title}: ${job.error}`);
+        if (job.state === 'failed' && job.error) toast(`${job.title}: ${job.error}`, true);
         return set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
       }
       case 'log': {

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
+import { sceneColor } from './chunk';
 import { dismiss, go, importPack, openPalette, play, selectedInstance, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
@@ -22,12 +23,15 @@ export function App() {
   const { ready, settings, route, instances, palette, aboutOpen, platform } = useStore();
   const systemLight = useSyncExternalStore(watchLight, () => lightQuery.matches);
   const light = settings.theme === 'light' || (settings.theme === 'system' && systemLight);
+  const selected = useStore(selectedInstance);
+  const shown = route.page === 'instance' ? instances.find((i) => i.id === route.id) : undefined;
 
   // Set while rendering, so nothing is ever painted in the old theme.
   Object.assign(document.documentElement.dataset, {
     theme: light ? 'light' : 'dark', accent: settings.accent, corners: settings.corners,
     density: settings.compact ? 'compact' : 'default',
   });
+  document.documentElement.style.setProperty('--world', sceneColor((shown ?? selected)?.scene ?? 'meadow'));
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -57,7 +61,6 @@ export function App() {
   if (!ready) return null;
   const frame = `app ${platform === 'darwin' ? 'mac' : ''}`;
   if (!settings.onboarded) return <div className={frame}><Welcome />{aboutOpen && <About />}<Toasts /></div>;
-  const shown = route.page === 'instance' ? instances.find((i) => i.id === route.id) : undefined;
   return (
     <div className={frame}>
       <Titlebar />
@@ -107,7 +110,7 @@ function Toasts() {
   return (
     <div className="toasts" role="status">
       {toasts.map((t) => (
-        <div key={t.id} className="toast"><span className="grow selectable">{t.text}</span><button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>✕</button></div>
+        <div key={t.id} className={`toast ${t.bad ? 'failed' : ''}`}><span className="grow selectable">{t.text}</span><button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>✕</button></div>
       ))}
     </div>
   );

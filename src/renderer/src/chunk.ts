@@ -194,6 +194,15 @@ function draw(scene: Scene): string {
   ].join('');
 }
 
+/** The color each world lends to the interface: one that carries white text in the light theme, one that carries black text in the dark one. */
+export const SCENE_COLORS: Record<Scene, [light: string, dark: string]> = {
+  cherry: ['#b03a6a', '#f0a3c0'], meadow: ['#3a7414', '#8fcf62'], snow: ['#1f6f9c', '#a5d8f2'], mesa: ['#a84e12', '#f0984f'],
+  sky: ['#1d6fb8', '#6db8f2'], ocean: ['#0d7390', '#4cc3de'], desert: ['#846100', '#ecd07a'], nether: ['#b8400a', '#ff8b2c'],
+  end: ['#9a3bab', '#e08bea'], retro: ['#3557c9', '#86a5ff'], mush: ['#c0322c', '#f5807a'], city: ['#7d5f00', '#ffd166'],
+  geode: ['#7440c4', '#b99af8'], jungle: ['#1d7a3c', '#5fcb7e'],
+};
+export const sceneColor = (scene: Scene) => `light-dark(${SCENE_COLORS[scene].join(', ')})`;
+
 const drawn = new Map<Scene, string>();
 
 /** An image address for a world. Each one is drawn once and then shared by every picture of it. */

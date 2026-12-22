@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { Instance, Runtime, Settings as SettingsType } from '@shared/types';
 import { xl } from '../api';
+import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
 import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
@@ -9,7 +10,9 @@ const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
   ['system', 'System', K, k, W, w], ['light', 'Light', W, w, W, W], ['dark', 'Dark', K, k, K, K],
 ];
+const WORLDS = `conic-gradient(${(['cherry', 'nether', 'city', 'meadow', 'sky', 'geode', 'cherry'] as const).map(sceneColor).join(', ')})`;
 const ACCENTS: [SettingsType['accent'], string, string, string][] = [
+  ['world', 'Color of the world', WORLDS, WORLDS],
   ['mono', 'Black and white', 'var(--inv)', 'var(--inv)'], ['lime', 'Lime', '#c6f24e', '#3d6b00'],
   ['orange', 'Orange', '#ff8a3d', '#b84a00'], ['blue', 'Blue', '#6aa5ff', '#0b57d0'],
 ];
@@ -177,7 +180,7 @@ function RuntimeRow({ runtime: r, users, onRemoved }: { runtime: Runtime; users:
         <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
         <td>{users.length === 1 ? '1 instance' : `${users.length} instances`}</td>
         <td className="end">
-          <button type="button" className="quiet tiny" aria-label={`Remove Java ${r.major}`} onClick={(e) => {
+          <button type="button" className="quiet tiny danger" aria-label={`Remove Java ${r.major}`} onClick={(e) => {
             e.stopPropagation();
             void attempt(xl.removeRuntime(r.id)).then(onRemoved);
           }}>Remove</button>

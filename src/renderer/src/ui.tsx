@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
-import { chunkUrl } from './chunk';
+import { chunkUrl, sceneColor } from './chunk';
 import { attempt, installing, phaseOf, play, stop, toast, useStore } from './store';
 
 export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
 );
+
+/** Gives an element the color of a world. Use it with the class in-world. */
+export const worldColor = (scene: Scene) => ({ '--world': sceneColor(scene) }) as CSSProperties;
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
@@ -128,7 +131,7 @@ export function PlayButton({ instance, compact }: { instance: Instance; compact?
   const hint = job ? `${job.pct}%` : phase === 'idle' ? '⏎' : phase === 'running' ? (mac ? '⌘.' : 'Ctrl .') : `${session!.pct}%`;
   return (
     <button
-      type="button" className={`play ${compact ? 'compact' : ''}`} disabled={!!job || phase === 'launching'}
+      type="button" className={`play ${compact ? 'compact' : ''} ${phase === 'running' ? 'stop' : ''}`} disabled={!!job || phase === 'launching'}
       onClick={() => (phase === 'running' ? stop(instance.id) : play(instance.id))}
     >
       <span>{label}</span>
@@ -148,7 +151,7 @@ export function Face({ account, size }: { account?: Account; size: number }) {
 }
 
 export const Glyph = ({ size }: { size: number }) => (
-  <svg width={size} height={size} viewBox="0 0 5 5" shapeRendering="crispEdges" role="img" aria-label="XLauncher">
+  <svg className="glyph" width={size} height={size} viewBox="0 0 5 5" shapeRendering="crispEdges" role="img" aria-label="XLauncher">
     <path fill="currentColor" d="M0 0h1v1H0zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM0 4h1v1H0zM4 4h1v1H4z" />
   </svg>
 );
@@ -200,7 +203,7 @@ export function SignIn({ onDone, children }: { onDone: () => void; children?: Re
   const left = code ? Math.max(0, Math.round((code.expiresAt - now) / 1000)) : 0;
   return (
     <div className="code-card">
-      <p>{error || (code ? `Enter this code at ${code.url.replace(/^https:\/\/(www\.)?/, '')}` : 'Asking Microsoft for a code')}</p>
+      <p className={error && 'bad'}>{error || (code ? `Enter this code at ${code.url.replace(/^https:\/\/(www\.)?/, '')}` : 'Asking Microsoft for a code')}</p>
       {!error && <div className="mono code selectable">{code?.code ?? '········'}</div>}
       <div className="actions">
         {error ? (
