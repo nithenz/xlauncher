@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
+import type { Account, Instance, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
-import { chunkUrl, sceneColor } from './chunk';
+import { chunkUrl, sceneColor, type Picture } from './chunk';
 import { attempt, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
 
-export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
+export const Chunk = ({ scene, className }: { scene: Picture; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
 );
 
@@ -13,8 +13,8 @@ export const Chevron = () => (
   <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
 );
 
-/** Gives an element the color of a world. Use it with the class in-world. */
-export const worldColor = (scene: Scene) => ({ '--world': sceneColor(scene) }) as CSSProperties;
+/** Gives an element the color of a world, or gray for the blank one. Use it with the class in-world. */
+export const worldColor = (scene: Picture) => ({ '--world': scene === 'blank' ? 'var(--dim)' : sceneColor(scene) }) as CSSProperties;
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
