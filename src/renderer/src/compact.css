@@ -88,7 +88,6 @@
   .table thead th { font-size: 12px; }
   .table tbody :is(th, td) { height: 40px; }
   .table tbody th { font-size: 14px; }
-  .eight { max-height: calc(33.8px + 8 * 40px); }
   .table td.mono { font-size: 12px; }
   .path > .mono, .path > .dim { font-size: 12px; }
   .note { font-size: 14px; }
@@ -153,6 +152,7 @@
   .person p { font-size: 14px; }
   .person p + p { font-size: 12px; }
   .toggle { min-height: 42px; font-size: 14px; }
+  .runtimes { --head: 33.8px; --row: 40px; --link: 36px; }
   .details .facts { max-width: none; grid-template-columns: 116px minmax(0, 1fr); font-size: 12px; }
   .code { font-size: clamp(26px, 3vw, 40px); }
   .waiting { font-size: 12px; }
