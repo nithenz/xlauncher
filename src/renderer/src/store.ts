@@ -90,8 +90,17 @@ export const saveSettings = (patch: Partial<Settings>) => {
   set((s) => ({ settings: { ...s.settings, ...patch } }));
   void attempt(xl.setSettings(patch));
 };
-export function showWorld(id = get().selected) {
-  set({ selected: id, route: { page: 'library' }, palette: false });
+/** Selects an instance and remembers that it was opened. Going through the list with the arrow keys only selects. */
+export function openInstance(id: string) {
+  const lastOpened = Date.now();
+  set((s) => ({ selected: id, instances: s.instances.map((i) => (i.id === id ? { ...i, lastOpened } : i)) }));
+  // Only the order of the list depends on it, so failing to save it is nothing to bother anyone with.
+  xl.markOpened(id).catch(() => {});
+}
+/** Opens the given instance, or without one goes back to the selected one. */
+export function showWorld(id?: string) {
+  if (id) openInstance(id);
+  set({ route: { page: 'library' }, palette: false });
   if (get().settings.view !== 'world') saveSettings({ view: 'world' });
 }
 export function showGrid() {
