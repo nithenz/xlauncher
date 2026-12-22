@@ -6,7 +6,7 @@ import { message, xl } from '../api';
 import type { Choice } from '../filter';
 import { day } from '../format';
 import { Select } from '../select';
-import { attempt, goBack, importPack, showWorld, useStore } from '../store';
+import { attempt, goBack, importPack, showInstance, useStore } from '../store';
 import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
@@ -74,7 +74,7 @@ export function NewInstance() {
     setBusy(true);
     const made = await attempt(xl.createInstance({ name: title, scene, mc, loader, ram: memory }));
     setBusy(false);
-    if (made) showWorld(made.id);
+    if (made) showInstance(made.id);
   };
 
   return (

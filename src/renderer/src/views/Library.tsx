@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { sortInstances } from '@shared/sort';
 import type { Instance, Session, Settings, WorldList } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
@@ -7,16 +7,16 @@ import type { Choice } from '../filter';
 import { clock, dayTime, javaLabel, titleSize, versionLine } from '../format';
 import { Select } from '../select';
 import {
-  dismissSession, go, installing, openInstance, phaseOf, play, saveSettings, selectedInstance, showWorld, stop, useStore, type Tab,
+  dismissSession, go, installing, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
 } from '../store';
-import { ArrowIcon, Chunk, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useMac, worldColor } from '../ui';
+import { ArrowIcon, Chunk, GridIcon, ListIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useMac, worldColor } from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
   return (
     <Segmented
       label="View" className="small" value={view} onChange={(v) => saveSettings({ view: v })}
-      options={[{ value: 'world', label: 'World' }, { value: 'grid', label: 'Grid' }]}
+      options={[{ value: 'world', label: 'World', icon: <ListIcon /> }, { value: 'grid', label: 'Grid', icon: <GridIcon /> }]}
     />
   );
 };
@@ -66,13 +66,60 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
   }, [list, instances, selected, mac]);
 }
 
+/**
+ * The arrow keys pick another instance, unless something outside the list has the focus. Up and down go to the next row,
+ * which in the grid is several instances further. Left and right are for the grid only.
+ */
+function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected: Instance) {
+  const sort = useStore((s) => s.settings.sort);
+
+  // Coming back to a long list, the selected instance may be further down. Opening it or another order can move it too.
+  useEffect(() => {
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [list, sort, selected.lastOpened]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const items = [...(list.current?.children ?? [])] as HTMLElement[];
+      const across = items.filter((item) => item.offsetTop === items[0]!.offsetTop).length;
+      const step = { ArrowDown: across, ArrowUp: -across, ...(across > 1 && { ArrowRight: 1, ArrowLeft: -1 }) }[e.key];
+      const s = useStore.getState();
+      const focused = document.activeElement ?? document.body;
+      const inList = !!list.current?.contains(focused);
+      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.aboutOpen || !(inList || focused === document.body)) return;
+      e.preventDefault();
+      const at = instances.findIndex((i) => i.id === selected.id) + step;
+      const item = items[at];
+      if (!instances[at] || !item) return;
+      useStore.setState({ selected: instances[at].id });
+      item.scrollIntoView({ block: 'nearest' });
+      if (inList) item.focus();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [list, instances, selected.id]);
+}
+
+/** What makes a button pick an instance: a click selects it and a double click plays it. */
+const picks = (instance: Instance, on: boolean) => ({
+  'aria-pressed': on,
+  onClick: (e: MouseEvent<HTMLElement>) => {
+    // The first click can move the instance, which puts another one under the second click.
+    if (e.detail > 1) return;
+    openInstance(instance.id);
+    // A click with the mouse leaves no focus behind, or the arrow keys would outline the instance.
+    if (e.detail) e.currentTarget.blur();
+  },
+  onDoubleClick: () => play(useStore.getState().selected),
+});
+
 /** The heading of the list and the grid, with the button that sorts both. */
-function Heading({ as: Tag }: { as: 'h1' | 'h2' }) {
+function Heading() {
   const count = useStore((s) => s.instances.length);
   const sort = useStore((s) => s.settings.sort);
   return (
     <>
-      <Tag>Instances <span className="count mono dim">{count}</span></Tag>
+      <h2>Instances <span className="count mono dim">{count}</span></h2>
       <Select label="Sort by" icon={<SortIcon />} value={sort} choices={ORDERS} onChange={(v) => saveSettings({ sort: v })} />
     </>
   );
@@ -82,7 +129,7 @@ export function Library() {
   const view = useStore((s) => s.settings.view);
   const selected = useStore(selectedInstance);
   if (!selected) return <Empty />;
-  return view === 'grid' ? <Grid /> : <World instance={selected} />;
+  return view === 'grid' ? <Grid instance={selected} /> : <World instance={selected} />;
 }
 
 const Empty = () => (
@@ -112,17 +159,7 @@ function useTag(instance: Instance): { text: string; live?: 'busy' | 'good' } {
 function Row({ instance, on }: { instance: Instance; on: boolean }) {
   const tag = useTag(instance);
   return (
-    <button
-      type="button" className="row in-world" style={worldColor(instance.scene)} aria-pressed={on}
-      onClick={(e) => {
-        // The first click can move the row, which puts another one under the second click.
-        if (e.detail > 1) return;
-        openInstance(instance.id);
-        // A click with the mouse leaves no focus behind, or the arrow keys would outline the row.
-        if (e.detail) e.currentTarget.blur();
-      }}
-      onDoubleClick={() => play(useStore.getState().selected)}
-    >
+    <button type="button" className="row in-world" style={worldColor(instance.scene)} {...picks(instance, on)}>
       <Chunk scene={instance.scene} className="row-art" />
       <b className="clip">{instance.name}</b>
       <span className={`mono ${tag.live ?? ''}`}>{tag.text}</span>
@@ -130,46 +167,70 @@ function Row({ instance, on }: { instance: Instance; on: boolean }) {
   );
 }
 
-function World({ instance }: { instance: Instance }) {
-  const instances = useSorted();
-  const sort = useStore((s) => s.settings.sort);
+/** The world of an instance. It builds up from the ground while the game starts. */
+function Art({ instance }: { instance: Instance }) {
+  const session = useStore((s) => s.sessions[instance.id]);
+  const launching = phaseOf(session) === 'launching';
+  return (
+    <div className="stage-art">
+      <div className="rise">
+        <div className={launching ? '' : 'float'} style={{ position: 'relative' }}>
+          {launching && <Chunk scene={instance.scene} className="ghost" />}
+          <div style={{ clipPath: launching ? `inset(${100 - session!.pct}% 0 0 0)` : undefined }}><Chunk scene={instance.scene} /></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const Facts = ({ instance }: { instance: Instance }) => (
+  <dl className="facts">
+    <dt>Minecraft</dt><dd className="mono">{instance.mc}</dd>
+    <dt>Loader</dt><dd className="mono">{LOADER_NAMES[instance.loader]}</dd>
+    <dt>Runtime</dt><dd className="mono">{javaLabel(instance)}</dd>
+    <dt>Memory</dt><dd className="mono">{instance.ram} GB</dd>
+  </dl>
+);
+
+function Actions({ instance }: { instance: Instance }) {
+  const open = (tab: Tab) => () => openTab(instance.id, tab);
+  return (
+    <div className="stage-play">
+      <PlayButton instance={instance} />
+      <div>
+        <button type="button" className="quiet" onClick={open('Mods')}>Mods</button>
+        <button type="button" className="quiet" onClick={open('Console')}>Console</button>
+        <button type="button" className="quiet" onClick={open('Options')}>Options</button>
+        <button type="button" className="quiet accent" onClick={open('Details')}>See Details<ArrowIcon /></button>
+      </div>
+    </div>
+  );
+}
+
+function Activity({ instance }: { instance: Instance }) {
   const session = useStore((s) => s.sessions[instance.id]);
   const phase = phaseOf(session);
-  const open = (tab: Tab) => () => openTab(instance.id, tab);
-  const pct = session?.pct ?? 0;
+  return (
+    <section className="glass" aria-label="Activity">
+      {phase === 'launching' ? <Building session={session!} />
+        : phase === 'running' ? <Running instance={instance} session={session!} />
+        : session?.error ? <Failed instance={instance} session={session} />
+        : <Jump instance={instance} />}
+    </section>
+  );
+}
+
+function World({ instance }: { instance: Instance }) {
+  const instances = useSorted();
   const list = useRef<HTMLDivElement>(null);
   useEnter(list, instances, instance);
-
-  // Coming back to a long list, the selected instance may be further down. Opening it or another order can move it too.
-  useEffect(() => {
-    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [sort, instance.lastOpened]);
-
-  useEffect(() => {
-    // Up and down pick another instance, unless something outside the list has the focus.
-    const key = (e: KeyboardEvent) => {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      const s = useStore.getState();
-      const focused = document.activeElement ?? document.body;
-      const inList = !!list.current?.contains(focused);
-      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.aboutOpen || !(inList || focused === document.body)) return;
-      e.preventDefault();
-      const at = instances.findIndex((i) => i.id === instance.id) + step;
-      const row = list.current?.children[at] as HTMLElement | undefined;
-      if (!instances[at] || !row) return;
-      useStore.setState({ selected: instances[at].id });
-      row.scrollIntoView({ block: 'nearest' });
-      if (inList) row.focus();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [instances, instance.id]);
+  useArrows(list, instances, instance);
 
   return (
     <div className="page">
       <aside className="instances" aria-label="Instances">
         <header>
-          <Heading as="h2" />
+          <Heading />
           <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
@@ -179,38 +240,13 @@ function World({ instance }: { instance: Instance }) {
       </aside>
 
       <main key={instance.id} className="stage">
-        <div className="stage-art">
-          <div className="rise">
-            <div className={phase === 'launching' ? '' : 'float'} style={{ position: 'relative' }}>
-              {phase === 'launching' && <Chunk scene={instance.scene} className="ghost" />}
-              <div style={{ clipPath: phase === 'launching' ? `inset(${100 - pct}% 0 0 0)` : undefined }}><Chunk scene={instance.scene} /></div>
-            </div>
-          </div>
-        </div>
+        <Art instance={instance} />
         <div className="stage-info">
           <h1 style={{ fontSize: titleSize(instance.name, 76) }}><span>{instance.name}</span></h1>
-          <dl className="facts">
-            <dt>Minecraft</dt><dd className="mono">{instance.mc}</dd>
-            <dt>Loader</dt><dd className="mono">{LOADER_NAMES[instance.loader]}</dd>
-            <dt>Runtime</dt><dd className="mono">{javaLabel(instance)}</dd>
-            <dt>Memory</dt><dd className="mono">{instance.ram} GB</dd>
-          </dl>
-          <div className="stage-play">
-            <PlayButton instance={instance} />
-            <div>
-              <button type="button" className="quiet" onClick={open('Mods')}>Mods</button>
-              <button type="button" className="quiet" onClick={open('Console')}>Console</button>
-              <button type="button" className="quiet" onClick={open('Options')}>Options</button>
-              <button type="button" className="quiet accent" onClick={open('Details')}>See Details<ArrowIcon /></button>
-            </div>
-          </div>
+          <Facts instance={instance} />
+          <Actions instance={instance} />
         </div>
-        <section className="glass" aria-label="Activity">
-          {phase === 'launching' ? <Building session={session!} />
-            : phase === 'running' ? <Running instance={instance} session={session!} />
-            : session?.error ? <Failed instance={instance} session={session} />
-            : <Jump instance={instance} />}
-        </section>
+        <Activity instance={instance} />
       </main>
     </div>
   );
@@ -310,29 +346,44 @@ const Failed = ({ instance, session }: { instance: Instance; session: Session })
   </div>
 );
 
-function Tile({ instance }: { instance: Instance }) {
+function Tile({ instance, on }: { instance: Instance; on: boolean }) {
   const tag = useTag(instance);
   return (
-    <button type="button" className="tile in-world" style={worldColor(instance.scene)} onClick={() => showWorld(instance.id)}>
+    <button type="button" className="tile in-world" style={worldColor(instance.scene)} {...picks(instance, on)}>
       <Chunk scene={instance.scene} />
       <span><b className="clip">{instance.name}</b><small>{versionLine(instance)}{tag.live && <>, <span className={tag.live}>{tag.text.toLowerCase()}</span></>}</small></span>
     </button>
   );
 }
 
-function Grid() {
+/** What the World view shows of an instance, side by side to fit above the grid. */
+const Banner = ({ instance }: { instance: Instance }) => (
+  <section className="banner" aria-label="Selected instance">
+    <div className="banner-info">
+      <h1 style={{ fontSize: titleSize(instance.name, 56) }}>{instance.name}</h1>
+      <Facts instance={instance} />
+      <Actions instance={instance} />
+    </div>
+    <Art instance={instance} />
+    <Activity instance={instance} />
+  </section>
+);
+
+function Grid({ instance }: { instance: Instance }) {
   const instances = useSorted();
   const tiles = useRef<HTMLDivElement>(null);
-  useEnter(tiles, instances);
+  useEnter(tiles, instances, instance);
+  useArrows(tiles, instances, instance);
   return (
     <main className="column">
+      <Banner key={instance.id} instance={instance} />
       <div className="bar">
-        <Heading as="h1" />
+        <Heading />
         <div style={{ width: 220 }}><ViewSwitch /></div>
       </div>
       <div className="grow scroll">
         <div className="tiles" ref={tiles}>
-          {instances.map((i) => <Tile key={i.id} instance={i} />)}
+          {instances.map((i) => <Tile key={i.id} instance={i} on={i.id === instance.id} />)}
           <button type="button" className="tile" onClick={() => go({ page: 'new' })}>
             <svg viewBox="0 0 400 400" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="9 9" className="dim">
               <path d="M200 110 356 200 356 270 200 360 44 270 44 200Z" />

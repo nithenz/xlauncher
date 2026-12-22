@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { versionLine } from '../format';
-import { go, openAbout, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showWorld, stop, useStore } from '../store';
+import { go, openAbout, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showInstance, showWorld, stop, useStore } from '../store';
 import { Chunk, Key } from '../ui';
 
 interface Entry { id: string; run: () => void; content: ReactNode }
@@ -34,7 +34,7 @@ export function Palette() {
   const found = instances.filter((i) => `${i.name} ${versionLine(i)}`.toLowerCase().includes(q)).slice(0, 5);
   const entries: Entry[] = [
     ...commands.map((c) => ({ id: `c-${c.label}`, run: c.run, content: <><span className="grow">{c.label}</span>{c.key}</> })),
-    ...found.map((i) => ({ id: `i-${i.id}`, run: () => showWorld(i.id), content: <><Chunk scene={i.scene} /><span className="grow clip">{i.name}</span><small>{versionLine(i)}</small></> })),
+    ...found.map((i) => ({ id: `i-${i.id}`, run: () => showInstance(i.id), content: <><Chunk scene={i.scene} /><span className="grow clip">{i.name}</span><small>{versionLine(i)}</small></> })),
   ];
   const active = Math.min(at, entries.length - 1);
   const run = (entry?: Entry) => {
