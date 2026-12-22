@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Instance } from '@shared/types';
-import { filterChoices, type Choice } from './filter';
-import { Segmented } from './ui';
+import { filterChoices, starredPart, type Choice } from './filter';
+import { Segmented, StarFilledIcon, StarIcon } from './ui';
 
 /** Lists longer than this can be searched. */
 const SHORT = 8;
@@ -19,6 +19,9 @@ interface Props<T extends string> {
   find?: string;
   /** The group to open on. A picked choice from another group opens on its own, so it can be seen. */
   first?: string;
+  /** The starred choices, which are at the top as well, whatever group is shown. Each choice gets a star with it. */
+  starred?: string[];
+  onStar?: (value: T, on: boolean) => void;
 }
 
 /** A button that opens a list to pick from, with a search when the list is long. Without a label element it needs a label. */
@@ -68,7 +71,7 @@ export function Select<T extends string>({ id, label, hint, icon, className = ''
   );
 }
 
-function Menu<T extends string>({ value, choices, onChange, find, first, id, label, fit, button, close, onClose }: Props<T> & {
+function Menu<T extends string>({ value, choices, onChange, find, first, starred, onStar, id, label, fit, button, close, onClose }: Props<T> & {
   id: string;
   label?: string;
   /** Whether the menu is as wide as its choices, not as its button. */
@@ -90,25 +93,37 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
 
   const long = choices.length > SHORT;
   const groups = useMemo(() => [...new Set(choices.flatMap((c) => c.group ?? []))], [choices]);
-  const found = useMemo(() => filterChoices(group ? choices.filter((c) => c.group === group) : choices, query), [choices, group, query]);
+  // A search shows every choice once, the best match first.
+  const top = useMemo(() => (starred && !query ? starredPart(choices, starred) : []), [choices, starred, query]);
+  const found = useMemo(() => [...top, ...filterChoices(group ? choices.filter((c) => c.group === group) : choices, query)], [top, choices, group, query]);
   const active = Math.min(at ?? (query ? 0 : Math.max(0, found.findIndex((c) => c.value === value))), found.length - 1);
   const sections = useMemo(() => {
     const all: { kind?: string; from: number; rows: Choice<T>[] }[] = [];
     found.forEach((choice, n) => {
       const last = all.at(-1);
       // A search puts the best match first, which can be from any part.
-      const kind = (!query && choice.part) || (group ? undefined : choice.group);
+      // One group on its own needs its name only to end the starred ones.
+      const kind = (!query && choice.part) || (group && !top.length ? undefined : choice.group);
       if (last && last.kind === kind) last.rows.push(choice);
       else all.push({ kind, from: n, rows: [choice] });
     });
     return all;
-  }, [found, group, query]);
+  }, [found, group, query, top]);
 
   const pick = (n: number) => {
     const choice = found[n];
     if (!choice) return;
     close();
     if (choice.value !== value) onChange(choice.value);
+  };
+  const star = (n: number) => {
+    const choice = found[n];
+    if (!choice || !starred) return;
+    const on = !starred.includes(choice.value);
+    // A row more or less at the top moves the others. The one that was pressed stays the active one.
+    pointed.current = true;
+    setAt(query || n < top.length ? n : n + (on ? 1 : -1));
+    onStar?.(choice.value, on);
   };
   const move = (n: number) => {
     pointed.current = false;
@@ -147,7 +162,10 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
     // What the pointer is on is in view already. Scrolling would move it away.
     if (pointed.current) return;
     if (opened.current && at === undefined) list.current?.scrollTo(0, 0);
-    list.current?.querySelector('.at')?.scrollIntoView({ block: opened.current ? 'nearest' : 'center' });
+    const row = list.current?.querySelector('.at');
+    // It opens at the top when the picked choice can be seen from there, so what is starred can be too.
+    const far = !!row && row.getBoundingClientRect().bottom > list.current!.getBoundingClientRect().bottom;
+    row?.scrollIntoView({ block: !opened.current && far ? 'center' : 'nearest' });
     opened.current = true;
   }, [active, at, found]);
 
@@ -230,12 +248,14 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
         }}
         onClick={(e) => {
           const n = rowOf(e.target);
-          if (n !== undefined) pick(n);
+          if (n === undefined) return;
+          if ((e.target as Element).closest('.star')) star(n);
+          else pick(n);
         }}
       >
         {sections.map(({ kind, from, rows }) => {
           const options = rows.map((choice, i) => (
-            <Row key={choice.value} id={`${id}-${from + i}`} n={from + i} choice={choice} active={from + i === active} picked={choice.value === value} />
+            <Row key={choice.value} id={`${id}-${from + i}`} n={from + i} choice={choice} active={from + i === active} picked={choice.value === value} starred={starred?.includes(choice.value)} />
           ));
           return kind
             ? <div key={kind} role="group" aria-label={kind}><div className="kind" role="presentation">{kind}</div>{options}</div>
@@ -248,10 +268,23 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
 }
 
 /** Only the rows that change are drawn again, as there can be close to a thousand. */
-const Row = memo(({ id, n, choice, active, picked }: { id: string; n: number; choice: Choice; active: boolean; picked: boolean }) => (
+const Row = memo(({ id, n, choice, active, picked, starred }: {
+  id: string;
+  n: number;
+  choice: Choice;
+  active: boolean;
+  picked: boolean;
+  /** Without it, the choice can't be starred. */
+  starred?: boolean;
+}) => (
   <div id={id} role="option" aria-selected={picked} data-n={n} className={active ? 'at' : undefined}>
     <span className="grow clip">{choice.label}</span>
     {choice.note && <small>{choice.note}</small>}
+    {starred !== undefined && (
+      <button type="button" className="star" tabIndex={-1} aria-label={`Star ${choice.label}`} aria-pressed={starred} title={starred ? 'Remove from Starred' : 'Add to Starred'}>
+        {starred ? <StarFilledIcon /> : <StarIcon />}
+      </button>
+    )}
     <svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m1 5 3.5 3.5L11 1" /></svg>
   </div>
 ));

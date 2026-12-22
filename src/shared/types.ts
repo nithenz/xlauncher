@@ -72,6 +72,8 @@ export interface Settings {
   view: 'world' | 'grid';
   /** What the library orders the instances by. */
   sort: 'played' | 'created' | 'opened';
+  /** The Minecraft versions that are also at the top of the list of versions. */
+  starredVersions: string[];
   /** Whether the narrow bar along the bottom of the window is shown. */
   statusBar: boolean;
   ram: number;

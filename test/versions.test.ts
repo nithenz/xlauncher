@@ -6,9 +6,9 @@ it('orders versions by number', () => {
 });
 
 it('divides the releases', () => {
-  const eras = Object.groupBy(['26.4.1', '26.1', '1.21.11', '1.13', '1.12.2', '1.9', '1.8.9', '1.7.10', '1.7', '1.6.4', '1.0'], (id) => releaseEra(id) ?? 'newest');
+  const eras = Object.groupBy(['26.4.1', '26.1', '1.21.11', '1.13', '1.12.2', '1.9', '1.8.9', '1.7.10', '1.7', '1.6.4', '1.0'], releaseEra);
   expect(eras).toEqual({
-    newest: ['26.4.1', '26.1'],
+    New: ['26.4.1', '26.1'],
     Modern: ['1.21.11', '1.13'],
     Legacy: ['1.12.2', '1.9'],
     Classic: ['1.8.9', '1.7.10', '1.7'],

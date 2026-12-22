@@ -589,8 +589,13 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .menu [aria-selected='true'] { color: var(--acc); }
 .menu [role='option'] small { flex: none; font-size: 13px; color: var(--dim); }
 .menu .at small { color: var(--mid); }
-.menu [role='option'] svg { flex: none; visibility: hidden; }
-.menu [aria-selected='true'] svg { visibility: visible; }
+.menu [role='option'] > svg { flex: none; visibility: hidden; }
+.menu [aria-selected='true'] > svg { visibility: visible; }
+/* As high as the row, so a press just beside the star doesn't pick the version. */
+.menu .star { flex: none; display: grid; place-items: center; width: 36px; height: 100%; margin: 0 -10px; color: var(--dim); visibility: hidden; }
+.menu .at .star { visibility: visible; }
+.menu .star:hover { color: var(--fg); }
+.menu .star[aria-pressed='true'] { color: var(--acc); visibility: visible; }
 .menu .kind { position: sticky; top: 0; display: flex; align-items: center; height: 32px; padding: 0 10px; background: var(--panel); font-size: 13px; color: var(--dim); }
 .menu > p { padding: 14px 16px; font-size: 14px; color: var(--mid); }
 
