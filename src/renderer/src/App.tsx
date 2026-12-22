@@ -26,6 +26,7 @@ export function App() {
   // Set while rendering, so nothing is ever painted in the old theme.
   Object.assign(document.documentElement.dataset, {
     theme: light ? 'light' : 'dark', accent: settings.accent, corners: settings.corners,
+    density: settings.compact ? 'compact' : 'default',
   });
 
   useEffect(() => {

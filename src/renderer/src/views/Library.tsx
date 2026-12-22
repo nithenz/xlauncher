@@ -80,7 +80,7 @@ function World({ instance }: { instance: Instance }) {
       <aside className="instances" aria-label="Instances">
         <header>
           <h2>Instances <span className="mono dim">{instances.length}</span></h2>
-          <button type="button" className="quiet" style={{ height: 36, fontSize: 13 }} onClick={() => go({ page: 'new' })}>New +</button>
+          <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New +</button>
         </header>
         <div className="grow scroll">
           {instances.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}
@@ -165,7 +165,7 @@ export const Building = ({ session }: { session: Session }) => (
   <div className="building" role="status">
     <div>
       <h2>{session.title}</h2>
-      <span className="mono" style={{ fontSize: 20 }}>{session.pct}%</span>
+      <span className="mono pct">{session.pct}%</span>
     </div>
     <div className="cells" aria-hidden="true">
       {CELLS.map((n) => <span key={n} className={n < (session.pct / 100) * CELLS.length ? 'on' : ''} />)}
@@ -197,7 +197,7 @@ function Running({ instance, session }: { instance: Instance; session: Session }
         </p>
       </div>
       <span className="mono clock">{clock(Math.max(0, Math.floor((now - (session.startedAt ?? now)) / 1000)))}</span>
-      <button type="button" className="btn" style={{ height: 44 }} onClick={() => go({ page: 'instance', id: instance.id, tab: 'Console' })}>Open console</button>
+      <button type="button" className="btn tall" onClick={() => go({ page: 'instance', id: instance.id, tab: 'Console' })}>Open console</button>
     </div>
   );
 }
@@ -208,8 +208,8 @@ const Failed = ({ instance, session }: { instance: Instance; session: Session })
       <h2>{session.startedAt ? `${instance.name} stopped unexpectedly` : `Couldn't start ${instance.name}`}</h2>
       <p className="selectable">{session.error}</p>
     </div>
-    <button type="button" className="btn" style={{ height: 44 }} onClick={() => go({ page: 'instance', id: instance.id, tab: 'Console' })}>Open console</button>
-    <button type="button" className="btn" style={{ height: 44 }} onClick={() => dismissSession(instance.id)}>Dismiss</button>
+    <button type="button" className="btn tall" onClick={() => go({ page: 'instance', id: instance.id, tab: 'Console' })}>Open console</button>
+    <button type="button" className="btn tall" onClick={() => dismissSession(instance.id)}>Dismiss</button>
   </div>
 );
 
@@ -228,7 +228,7 @@ function Grid() {
   return (
     <main className="column">
       <div className="bar">
-        <h1>Instances <span className="mono dim" style={{ fontSize: 15 }}>{instances.length}</span></h1>
+        <h1>Instances <span className="mono dim">{instances.length}</span></h1>
         <div style={{ width: 220 }}><ViewSwitch /></div>
       </div>
       <div className="grow scroll">

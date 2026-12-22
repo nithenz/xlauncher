@@ -152,7 +152,7 @@ function Content({ instance }: { instance: Instance }) {
                   </td>
                   <td>{i.source}</td>
                   <td>
-                    <button type="button" className="quiet" style={{ height: 32, padding: '0 8px', fontSize: 13 }} aria-label={`Remove ${i.name}`}
+                    <button type="button" className="quiet tiny" aria-label={`Remove ${i.name}`}
                       onClick={() => void attempt(xl.removeContent(id, kind, i.file)).then((gone) => gone && setItems((list) => list?.filter((x) => x.file !== i.file)))}>
                       Remove
                     </button>
@@ -195,7 +195,7 @@ function Worlds({ instance, list, reload }: { instance: Instance; list?: WorldLi
           </div>
           <div className="actions">
             {w.kind !== 'Server' && (
-              <button type="button" className="btn" style={{ height: 44 }} disabled={running} title={running ? 'Close the game first, so the copy is complete' : undefined}
+              <button type="button" className="btn tall" disabled={running} title={running ? 'Close the game first, so the copy is complete' : undefined}
                 onClick={() => void attempt(xl.backupWorld(instance.id, w.id)).then((path) => {
                   if (!path) return;
                   toast(`${w.name} is backed up.`);
@@ -203,7 +203,7 @@ function Worlds({ instance, list, reload }: { instance: Instance; list?: WorldLi
                 })}>Back up</button>
             )}
             {(list?.quickPlay || w.kind === 'Server') && (
-              <button type="button" className="btn pri" style={{ height: 44 }} disabled={running} onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}>
+              <button type="button" className="btn pri tall" disabled={running} onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}>
                 {w.kind === 'Server' ? 'Join server' : 'Play world'}
               </button>
             )}

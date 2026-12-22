@@ -51,10 +51,13 @@ const command = (name: Command) => () => {
 };
 
 const isLight = (s: Settings) => (s.theme === 'system' ? !nativeTheme.shouldUseDarkColors : s.theme === 'light');
+/** The height of .titlebar in styles.css and compact.css. The system's window buttons are placed to match. */
+const titlebar = (s: Settings) => (s.compact ? 44 : 52);
+const windowButtons = (s: Settings) => ({ x: 20, y: (titlebar(s) - 14) / 2 });
 const overlay = (s: Settings) => ({
   color: isLight(s) ? '#ffffff' : '#000000',
   symbolColor: isLight(s) ? '#0a0a0a' : '#ededed',
-  height: 51,
+  height: titlebar(s) - 1,
 });
 
 function showWindow() {
@@ -80,7 +83,7 @@ async function createWindow() {
     title: 'XLauncher',
     backgroundColor: isLight(service.settings) ? '#ffffff' : '#000000',
     titleBarStyle: mac ? 'hiddenInset' : 'hidden',
-    ...(mac ? { trafficLightPosition: { x: 20, y: 19 } } : { titleBarOverlay: overlay(service.settings) }),
+    ...(mac ? { trafficLightPosition: windowButtons(service.settings) } : { titleBarOverlay: overlay(service.settings) }),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true,
@@ -190,7 +193,8 @@ async function main() {
     (settings) => {
       nativeTheme.themeSource = settings.theme;
       window?.setBackgroundColor(isLight(settings) ? '#ffffff' : '#000000');
-      if (!mac) window?.setTitleBarOverlay(overlay(settings));
+      if (mac) window?.setWindowButtonPosition(windowButtons(settings));
+      else window?.setTitleBarOverlay(overlay(settings));
       updateTray();
     },
     updateTray,

@@ -33,6 +33,7 @@ const DEFAULTS: Settings = {
   theme: 'dark',
   accent: 'mono',
   corners: 'squared',
+  compact: false,
   view: 'world',
   statusBar: false,
   ram: 4,

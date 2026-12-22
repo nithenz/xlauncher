@@ -182,7 +182,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
               <select id="into" className="field" value={instance?.id} onChange={(e) => setInto(e.target.value)}>
                 {usable.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
-              <p className="mid" style={{ marginTop: 8, fontSize: 13 }}>Only shows what fits Minecraft {instance!.mc}{type === 'mod' ? ` with ${LOADER_NAMES[instance!.loader]}` : ''}.</p>
+              <p className="mid fine" style={{ marginTop: 8 }}>Only shows what fits Minecraft {instance!.mc}{type === 'mod' ? ` with ${LOADER_NAMES[instance!.loader]}` : ''}.</p>
             </>
           ) : (
             <>
@@ -206,7 +206,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
         <div className="find">
           <label htmlFor="cq" className="sr">Search {label}</label>
           <input id="cq" placeholder={`Search ${label}`} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
-          <select aria-label="Sort by" className="field" style={{ width: 190, height: 36, fontSize: 13 }} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+          <select aria-label="Sort by" className="field small" style={{ width: 190 }} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             {SORTS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
         </div>
@@ -234,7 +234,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
 
 const Problem = ({ text, again }: { text: string; again: () => void }) => (
   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 16, padding: 24 }} role="alert">
-    <p className="mid" style={{ fontSize: 15 }}>{text}</p>
+    <p className="problem">{text}</p>
     <button type="button" className="btn" onClick={again}>Try again</button>
   </div>
 );

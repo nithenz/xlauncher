@@ -1,0 +1,171 @@
+/*
+ * The compact interface: the sizes from styles.css, a little smaller. Spacing stays as it is there.
+ *
+ * :where() adds no weight, so each rule here counts exactly as much as the one it replaces and wins
+ * by coming later. Use the same selector as in styles.css. Only the sizes that change are listed.
+ */
+:where(:root[data-density='compact']) {
+  body { --title: .86; font-size: 13px; }
+
+  /* Controls */
+  .btn { height: 34px; }
+  .btn.tall { height: 38px; }
+  .btn.small { height: 28px; font-size: 12px; }
+  .btn.tiny { height: 24px; font-size: 11px; }
+  .btn.big { height: 48px; font-size: 14px; }
+  .quiet { height: 38px; }
+  .quiet.small { height: 32px; font-size: 12px; }
+  .quiet.tiny { height: 28px; font-size: 12px; }
+  .play { height: 54px; font-size: 18px; }
+  .play .mono { font-size: 13px; }
+  .play.compact { width: 176px; height: 48px; font-size: 16px; }
+  .seg button { height: 32px; }
+  .seg.small button { height: 28px; font-size: 12px; }
+  .seg.tall button { height: 38px; font-size: 14px; }
+  .switch { width: 36px; height: 20px; }
+  .switch span { width: 12px; height: 12px; }
+  .switch[aria-checked='true'] span { transform: translateX(16px); }
+  .field { height: 38px; font-size: 14px; }
+  .field.small { height: 32px; font-size: 12px; }
+  textarea.field { font-size: 12px; }
+  .line-input { height: 34px; font-size: 14px; }
+  .fine, .field.fine { font-size: 12px; }
+  .kbd { font-size: 11px; }
+
+  /* Window. The main process knows the title bar's height too. */
+  .titlebar { height: 44px; }
+  .titlebar > svg { width: 18px; height: 18px; }
+  .titlebar nav { height: 44px; }
+  .search { width: 280px; height: 30px; font-size: 12px; }
+  .who { height: 30px; }
+  .who .face { width: 20px; height: 20px; }
+
+  /* Library, one world */
+  .instances { width: 280px; }
+  .instances > header { height: 48px; }
+  .instances h2 { font-size: 13px; }
+  .instances > footer { height: 56px; }
+  .row { height: 50px; }
+  .row b { font-size: 14px; }
+  .row .mono { font-size: 11px; }
+  .row-art { width: 36px; height: 36px; }
+  .facts, .stage-play { max-width: 270px; }
+  .facts { grid-template-columns: 88px 1fr; }
+  .stage-art { width: min(560px, 57%); }
+  .glass h2 { font-size: 17px; }
+  .glass p { font-size: 12px; }
+  .jump, .live-panel { min-height: 108px; }
+  .jump button > span:first-child { font-size: 14px; }
+  .jump button > span:last-child { font-size: 12px; }
+  .building > div { font-size: 12px; }
+  .building .pct { font-size: 17px; }
+  .cells span { height: 12px; }
+  .live-panel .clock { font-size: 27px; }
+  .empty > img { width: min(400px, 40%); }
+  .empty h1 { font-size: 48px; }
+  .empty p { font-size: 14px; }
+
+  /* Library, grid */
+  .bar { min-height: 52px; }
+  .bar h1 { font-size: 17px; }
+  .bar h1 .mono { font-size: 13px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .tile > :first-child { max-width: 176px; }
+  .tile b { font-size: 15px; }
+  .tile small { font-size: 12px; }
+
+  /* Instance */
+  .hero > img { width: 128px; height: 128px; }
+  .hero p { font-size: 14px; }
+  .tabs button { height: 42px; font-size: 14px; }
+  .tabs .mono, .tabs .credit { font-size: 12px; }
+  .table thead th { font-size: 12px; }
+  .table tbody :is(th, td) { height: 40px; }
+  .table tbody th { font-size: 14px; }
+  .table td.mono { font-size: 12px; }
+  .note { font-size: 14px; }
+  .world { min-height: 88px; }
+  .world h2 { font-size: 24px; }
+  .world p { font-size: 14px; }
+  .shots { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); }
+  .shots span { font-size: 12px; }
+  .log { font-size: 12px; }
+  .log div { grid-template-columns: 72px 58px minmax(420px, 1fr); contain-intrinsic-height: auto 21px; }
+  .stack > label, .stack > .label { font-size: 14px; }
+  .between > .mono { font-size: 17px; }
+  .between > label { font-size: 14px; }
+  .looks { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+  .looks button { height: 57px; }
+  .looks img { width: 46px; height: 46px; }
+
+  /* New instance */
+  .new-art > img { padding: 4%; }
+  .new-form h1 { font-size: 38px; }
+  .new-form .stack > :is(label, .label) { font-size: 12px; }
+  .new-form .stack p { font-size: 12px; }
+  .new-form .between > label { font-size: 12px; }
+  .new-form .between .mono { font-size: 16px; }
+  .name-input { height: 44px; font-size: 20px; }
+  .new-form footer .btn { height: 52px; font-size: 14px; }
+  .new-form footer .pri { font-size: 16px; }
+
+  /* Discover */
+  .featured > img { left: 4%; width: 92%; }
+  .featured .glass strong { font-size: 14px; }
+  .featured .btn { width: 156px; height: 44px; font-size: 15px; }
+  .find { min-height: 56px; }
+  .find input { height: 38px; font-size: 15px; }
+  .packs { grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); grid-auto-rows: minmax(148px, auto); }
+  .pack > img { width: 92px; height: 92px; }
+  .pack h2 { font-size: 15px; }
+  .pack p { font-size: 12px; }
+  .pack .btn { min-width: 84px; }
+  .problem { font-size: 14px; }
+  .filters { width: 236px; }
+  .filters h2 { font-size: 12px; }
+  .check { height: 25px; }
+  .check span { width: 11px; height: 11px; }
+  .hit > img, .hit > .noicon { width: 36px; height: 36px; }
+  .hit h2 { font-size: 14px; }
+  .hit h2 small { font-size: 12px; }
+  .hit .btn { min-width: 80px; }
+
+  /* Settings */
+  .settings-left h1 { font-size: 48px; }
+  :is(.settings-left, .settings-right) h2 { font-size: 17px; }
+  .swatch { height: 60px; }
+  .swatch i { height: 8px; }
+  .pair:has(> .switch) { min-height: 32px; }
+  .accents button { width: 32px; height: 32px; }
+  .accents span { width: 16px; height: 16px; }
+  .person { min-height: 52px; }
+  .person .face { width: 32px; height: 32px; }
+  .person p { font-size: 14px; }
+  .person p + p { font-size: 12px; }
+  .toggle { min-height: 42px; font-size: 14px; }
+  .code { font-size: clamp(26px, 3vw, 40px); }
+  .waiting { font-size: 12px; }
+
+  /* About */
+  .about { width: 360px; }
+  .about img { width: 96px; height: 96px; }
+  .about h1 { font-size: 28px; }
+  .about .facts { max-width: none; font-size: 12px; }
+  .about p { font-size: 12px; }
+
+  /* Search and commands */
+  .palette { max-width: 580px; }
+  .palette > header .btn { height: 28px; }
+  .palette input { height: 54px; font-size: 17px; }
+  .palette [role='option'] { height: 38px; font-size: 14px; }
+  .palette img { width: 28px; height: 28px; }
+  .palette small { font-size: 12px; }
+
+  .toasts { width: 340px; }
+
+  /* Small windows */
+  @media (max-width: 1120px) {
+    .instances { width: 236px; }
+    .featured .btn { width: 100%; }
+  }
+}
