@@ -168,6 +168,18 @@ export function PlayButton({ instance, compact }: { instance: Instance; compact?
   );
 }
 
+/** Pins an instance above the others, or lets it go again. */
+export function PinButton({ instance }: { instance: Instance }) {
+  const { id, name, pinned } = instance;
+  const label = pinned ? 'Unpin' : 'Pin';
+  return (
+    <button
+      type="button" className={`btn pin ${pinned ? 'on' : ''}`} aria-label={`${label} ${name}`}
+      onClick={() => void attempt(xl.updateInstance(id, { pinned: !pinned }))}
+    >{pinned ? <PinOffIcon size={18} /> : <PinIcon size={18} />}{label}</button>
+  );
+}
+
 export function Face({ account, size }: { account?: Account; size: number }) {
   if (account?.face) return <img className="face" src={account.face} width={size} height={size} alt="" />;
   return (
@@ -200,6 +212,14 @@ export const ListIcon = ({ size = 16 }: { size?: number }) => (
 
 export const GridIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" /><path d="M4 12l16 0" /><path d="M12 4l0 16" /></svg>
+);
+
+export const PinIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" /><path d="M9 15l-4.5 4.5" /><path d="M14.5 4l5.5 5.5" /></svg>
+);
+
+export const PinOffIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 4.5l-3.25 3.25" /><path d="M9.182 9.182l-2.182 .818l-1.5 1.5l7 7l1.5 -1.5l.818 -2.182" /><path d="M16.25 12.25l3.25 -3.25" /><path d="M9 15l-4.5 4.5" /><path d="M14.5 4l5.5 5.5" /><path d="M3 3l18 18" /></svg>
 );
 
 const PlayFilledIcon = () => (
