@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exists } from '../src/main/core/files';
-import { createInstance, deleteInstance, detailsFile, duplicateInstance, folder, getInstance, loadInstances, patchInstance } from '../src/main/core/instances';
+import { createInstance, deleteInstance, detailsFile, duplicateInstance, folder, gameDir, getInstance, loadInstances, patchInstance } from '../src/main/core/instances';
 import { setRoot } from '../src/main/core/paths';
 
 const setup = { name: 'Petal Creek', scene: 'cherry', mc: '1.21.4', loader: 'fabric', ram: 4 } as const;
@@ -29,9 +29,31 @@ describe('saving instances', () => {
   it('does not take the times over to a copy', async () => {
     const { id } = await createInstance(setup);
     await patchInstance(id, { lastPlayed: 5, lastOpened: 6 });
-    const copy = await saved((await duplicateInstance(id)).id);
+    const copy = await saved((await duplicateInstance(id, true)).id);
     expect(copy).not.toHaveProperty('lastPlayed');
     expect(copy).not.toHaveProperty('lastOpened');
+  });
+
+  it('copies the worlds only when asked to', async () => {
+    const { id } = await createInstance(setup);
+    for (const path of ['saves/Home', 'mods', 'config/saves']) await mkdir(join(gameDir(id), path), { recursive: true });
+    for (const file of ['saves/Home/level.dat', 'mods/sodium.jar', 'config/saves/kept.json']) await writeFile(join(gameDir(id), file), 'x');
+    const without = gameDir((await duplicateInstance(id, false)).id);
+    const all = gameDir((await duplicateInstance(id, true)).id);
+    expect(await exists(join(without, 'saves'))).toBe(false);
+    expect(await exists(join(all, 'saves/Home/level.dat'))).toBe(true);
+    for (const copy of [without, all]) {
+      expect(await exists(join(copy, 'mods/sodium.jar'))).toBe(true);
+      expect(await exists(join(copy, 'config/saves/kept.json'))).toBe(true);
+    }
+    expect(await exists(join(gameDir(id), 'saves/Home/level.dat'))).toBe(true);
+  });
+
+  it('gives a copy another name, also when there is no room to add to it', async () => {
+    const short = await createInstance(setup);
+    expect((await duplicateInstance(short.id, false)).name).toBe('Petal Creek copy');
+    const long = await createInstance({ ...setup, name: 'x'.repeat(60) });
+    expect((await duplicateInstance(long.id, false)).name).toBe(`${'x'.repeat(55)} copy`);
   });
 
   it('does not bring an instance back that is being deleted', async () => {

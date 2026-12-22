@@ -48,7 +48,7 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || s.palette || s.aboutOpen) return;
+      if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || s.palette || s.dialog) return;
       const focused = document.activeElement ?? document.body;
       const own = instances[[...(list.current?.children ?? [])].indexOf(focused)];
       const instance = own ?? selected;
@@ -86,7 +86,7 @@ function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], s
       const s = useStore.getState();
       const focused = document.activeElement ?? document.body;
       const inList = !!list.current?.contains(focused);
-      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.aboutOpen || !(inList || focused === document.body)) return;
+      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.dialog || !(inList || focused === document.body)) return;
       e.preventDefault();
       const at = instances.findIndex((i) => i.id === selected.id) + step;
       const item = items[at];

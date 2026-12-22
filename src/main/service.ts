@@ -442,9 +442,9 @@ export class Service {
     },
     updateInstance: async (id, patch) => void (await store.patchInstance(id, store.cleanPatch(patch))),
     markOpened: async (id) => void (await store.patchInstance(id, { lastOpened: Date.now() })),
-    duplicateInstance: async (id) => {
+    duplicateInstance: async (id, worlds) => {
       this.busy(id);
-      return store.duplicateInstance(id);
+      return store.duplicateInstance(id, worlds === true);
     },
     deleteInstance: async (id) => {
       this.busy(id);
