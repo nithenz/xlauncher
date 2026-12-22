@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import type { Loader, Project, ProjectType, SearchQuery } from '@shared/types';
+import type { ContentKind, Loader, Project, ProjectType, SearchQuery } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { message, xl } from '../api';
 import { cache, installedIn, nextOffset, searchPages, type Search } from '../cache';
@@ -58,8 +58,8 @@ function useSearch(search: Search) {
   };
 }
 
-export function Discover({ target }: { target?: string }) {
-  const [type, setType] = useState<ProjectType>(target ? 'mod' : 'modpack');
+export function Discover({ target, kind }: { target?: string; kind?: ContentKind }) {
+  const [type, setType] = useState<ProjectType>(kind ?? 'modpack');
   return (
     <div className="column">
       <div className="tabs">

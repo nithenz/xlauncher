@@ -160,7 +160,7 @@ function Content({ instance }: { instance: Instance }) {
           </button>
         )}
         <button type="button" className="btn" disabled={noLoader} onClick={() => void attempt(xl.addLocalContent(id, kind)).then((n) => (n ? reload() : undefined))}>From a file</button>
-        <button type="button" className="btn pri" disabled={noLoader} onClick={() => go({ page: 'discover', target: id })}>Add {label.toLowerCase()}</button>
+        <button type="button" className="btn pri" disabled={noLoader} onClick={() => go({ page: 'discover', target: id, kind })}>Add {label.toLowerCase()}</button>
       </div>
       <div className="grow scroll pad">
         {shown.length > 0 && (
