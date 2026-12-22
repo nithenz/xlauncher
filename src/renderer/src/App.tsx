@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
 import { sceneColor } from './chunk';
-import { attempt, dismiss, go, importPack, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
+import { attempt, dismiss, go, importPack, leaveField, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
 import { Discover } from './views/Discover';
@@ -71,7 +71,8 @@ function Titlebar() {
   const active = useStore((s) => tabOf(s.route));
   const account = useStore((s) => s.accounts.find((a) => a.active));
   return (
-    <header className="titlebar">
+    // A click with the mouse leaves no focus behind, or the page wouldn't get Enter and the arrow keys.
+    <header className="titlebar" onClick={(e) => e.detail && leaveField()}>
       <button type="button" className="home" aria-label="Home" onClick={() => showWorld()}><Glyph size={20} /></button>
       <nav aria-label="Main">
         {TABS.map(([id, label]) => (
