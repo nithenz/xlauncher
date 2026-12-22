@@ -71,9 +71,9 @@ export function cleanPatch(patch: InstancePatch): InstancePatch {
   return out;
 }
 
-function newId(name: string): string {
+export function newId(name: string, kind = 'instance'): string {
   const slug = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-  return `${slug || 'instance'}-${randomBytes(3).toString('hex')}`;
+  return `${slug || kind}-${randomBytes(3).toString('hex')}`;
 }
 
 export async function createInstance(

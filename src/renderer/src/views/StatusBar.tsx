@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Instance, Runtime } from '@shared/types';
 import { xl } from '../api';
-import { go, openDialog, selectedInstance, showInstance, useStore } from '../store';
+import { go, openDialog, selectedInstance, showInstance, showServer, useStore } from '../store';
 
 interface Activity {
   id: string;
@@ -12,7 +12,7 @@ interface Activity {
 
 /** What is being started, played or installed right now. */
 function useActivity(): Activity[] {
-  const { instances, sessions, jobs } = useStore();
+  const { instances, sessions, servers, serverSessions, jobs } = useStore();
   const name = (id: string) => instances.find((i) => i.id === id)?.name ?? 'Minecraft';
   return [
     ...Object.values(sessions).filter((s) => s.phase !== 'ended').map((s) => ({
@@ -21,6 +21,15 @@ function useActivity(): Activity[] {
       open: () => showInstance(s.instanceId),
       playing: s.phase === 'running',
     })),
+    ...Object.values(serverSessions).filter((s) => s.phase !== 'ended').map((s) => {
+      const server = servers.find((x) => x.id === s.serverId)?.name ?? 'Server';
+      return {
+        id: s.serverId,
+        text: s.phase === 'running' ? `${server} is running` : s.phase === 'stopping' ? `Stopping ${server}` : `Starting ${server}`,
+        open: () => showServer(s.serverId),
+        playing: s.phase === 'running',
+      };
+    }),
     ...Object.values(jobs).filter((j) => j.state === 'running' || j.state === 'paused').map((j) => ({
       id: j.id,
       text: j.state === 'paused' ? `${j.title} waits for the game` : `Installing ${j.title} ${j.pct}%`,

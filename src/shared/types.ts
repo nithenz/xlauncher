@@ -252,6 +252,82 @@ export interface Session {
   demo?: boolean;
 }
 
+/** A Minecraft server that runs on this computer. */
+export interface Server {
+  id: string;
+  name: string;
+  scene: Scene;
+  mc: string;
+  loader: Loader;
+  /** Empty until the first start picks the recommended build. */
+  loaderVersion?: string;
+  ram: number;
+  created: number;
+  lastStarted?: number;
+}
+
+/** The loaders a server can have so far. */
+export const SERVER_LOADERS: Loader[] = ['vanilla', 'fabric', 'forge'];
+
+export interface NewServer {
+  name: string;
+  scene: Scene;
+  mc: string;
+  loader: Loader;
+  loaderVersion?: string;
+  ram: number;
+  /** Whether the person agreed to Mojang's EULA. A server doesn't start without it. */
+  eula: boolean;
+  /** A server pack to unpack into it: the path from pickServerPack. */
+  pack?: string;
+  /** A world to start with. It is copied. */
+  world?: { instanceId: string; world: string };
+}
+
+export type ServerPatch = Partial<Pick<Server, 'name' | 'scene' | 'ram'>>;
+
+/** What a server pack says about itself. What it doesn't say is left out. */
+export interface ServerPack {
+  path: string;
+  name: string;
+  mc?: string;
+  loader?: Loader;
+  loaderVersion?: string;
+}
+
+/** The port a server has unless it is told otherwise. The game fills it in by itself. */
+export const DEFAULT_PORT = 25565;
+export const GAME_MODES = ['survival', 'creative', 'adventure', 'spectator'] as const;
+export const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard'] as const;
+
+/** The part of server.properties that can be changed in the launcher. */
+export interface ServerOptions {
+  port: number;
+  gamemode: (typeof GAME_MODES)[number];
+  difficulty: (typeof DIFFICULTIES)[number];
+  maxPlayers: number;
+  /** Whether only players on the whitelist can join. */
+  whitelist: boolean;
+}
+
+export interface ServerSession {
+  serverId: string;
+  /** Preparing is before the server's own process runs, and starting is until it says that it is ready. */
+  phase: 'preparing' | 'starting' | 'running' | 'stopping' | 'ended';
+  /** When Start was pressed. */
+  begun: number;
+  title: string;
+  pct: number;
+  port: number;
+  /** Where others on the same network find it, the most likely one first. */
+  addresses: string[];
+  /** Who is playing on it. */
+  players: string[];
+  startedAt?: number;
+  /** Set when it couldn't start or closed by itself. */
+  error?: string;
+}
+
 export interface Runtime {
   id: string;
   major: number;
@@ -363,6 +439,8 @@ export interface Snapshot {
   settings: Settings;
   accounts: Account[];
   sessions: Session[];
+  servers: Server[];
+  serverSessions: ServerSession[];
   jobs: Job[];
   signInReady: boolean;
   gameDir: string;
@@ -381,8 +459,11 @@ export interface Events {
   settings: Settings;
   accounts: Account[];
   session: Session;
+  servers: Server[];
+  serverSession: ServerSession;
   job: Job;
-  log: { instanceId: string; lines: LogLine[] };
+  /** With the id of an instance or a server. */
+  log: { id: string; lines: LogLine[] };
   signIn: SignInEvent;
   command: Command;
   gameDir: { path: string; label: string };
@@ -392,7 +473,7 @@ export interface Events {
 export const copyName = (name: string) => `${name.slice(0, 55).trimEnd()} copy`;
 
 export type Command =
-  | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
+  | 'library' | 'grid' | 'world' | 'discover' | 'servers' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
 
 export interface Api {
   snapshot(): Promise<Snapshot>;
@@ -445,6 +526,24 @@ export interface Api {
   screenshots(id: string): Promise<Screenshot[]>;
   openScreenshot(id: string, file: string): Promise<void>;
 
+  /** Opens a file dialog. Resolves to null when cancelled. */
+  pickServerPack(): Promise<ServerPack | null>;
+  createServer(input: NewServer): Promise<Server>;
+  updateServer(id: string, patch: ServerPatch): Promise<void>;
+  /** Asks first. Resolves to whether the server was deleted. */
+  deleteServer(id: string): Promise<boolean>;
+  serverOptions(id: string): Promise<ServerOptions>;
+  /** Only while the server is off, as it reads them when it starts. */
+  setServerOptions(id: string, patch: Partial<ServerOptions>): Promise<ServerOptions>;
+  startServer(id: string): Promise<void>;
+  /** Lets the server save its world and close. */
+  stopServer(id: string): Promise<void>;
+  /** Asks first, then ends the server without waiting for it to save. */
+  killServer(id: string): Promise<void>;
+  serverCommand(id: string, text: string): Promise<void>;
+  serverLog(id: string): Promise<LogLine[]>;
+  openServerFolder(id: string, sub?: 'root' | 'mods' | 'logs'): Promise<void>;
+
   content(id: string, kind: ContentKind): Promise<ContentItem[]>;
   checkUpdates(id: string, kind: ContentKind): Promise<ContentItem[]>;
   toggleContent(id: string, kind: ContentKind, file: string, on: boolean): Promise<void>;
@@ -480,6 +579,8 @@ export const API_METHODS: (keyof Api)[] = [
   'instancePaths', 'showInstancePath', 'libraries', 'showLibrary',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
+  'pickServerPack', 'createServer', 'updateServer', 'deleteServer', 'serverOptions', 'setServerOptions',
+  'startServer', 'stopServer', 'killServer', 'serverCommand', 'serverLog', 'openServerFolder',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',

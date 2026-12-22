@@ -137,7 +137,7 @@ function buildMenu() {
       {
         label: 'Go',
         submenu: [
-          go('Library', 'library', 'CmdOrCtrl+1'), go('Discover', 'discover', 'CmdOrCtrl+2'), go('All Instances', 'grid', 'CmdOrCtrl+G'),
+          go('Library', 'library', 'CmdOrCtrl+1'), go('Discover', 'discover', 'CmdOrCtrl+2'), go('Servers', 'servers', 'CmdOrCtrl+3'), go('All Instances', 'grid', 'CmdOrCtrl+G'),
           { type: 'separator' }, go('Previous Tab', 'previous-tab', 'CmdOrCtrl+Alt+Left'), go('Next Tab', 'next-tab', 'CmdOrCtrl+Alt+Right'),
           { type: 'separator' }, go('Search…', 'palette', 'CmdOrCtrl+K'),
         ],
@@ -170,9 +170,11 @@ function updateTray() {
     if (!mac) tray.on('click', showWindow);
   }
   const playing = service.playing.length;
+  const hosting = service.hosting.length;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: playing ? `${playing} game${playing === 1 ? '' : 's'} running` : 'No game running', enabled: false },
+      ...(hosting ? [{ label: `${hosting} server${hosting === 1 ? '' : 's'} running`, enabled: false }] : []),
       { type: 'separator' },
       { label: 'Open XLauncher', click: showWindow },
       { label: 'Quit', click: () => app.quit() },
@@ -244,10 +246,24 @@ else {
   });
   app.on('activate', () => service && void showWindow());
   app.on('window-all-closed', () => {
-    if (!mac && !service.settings.tray && !service.playing.length) app.quit();
+    if (!mac && !service.settings.tray && !service.playing.length && !service.hosting.length) app.quit();
   });
-  app.on('before-quit', () => {
-    quitting = true;
+  let asking = false;
+  app.on('before-quit', (event) => {
+    if (quitting || !service?.hosting.length) {
+      quitting = true;
+      return;
+    }
+    event.preventDefault();
+    if (asking) return;
+    asking = true;
+    showWindow();
+    void service.mayQuit().then((sure) => {
+      asking = false;
+      if (!sure) return;
+      quitting = true;
+      app.quit();
+    });
   });
   app.on('will-quit', (event) => {
     if (!service) return;

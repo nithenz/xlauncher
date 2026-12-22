@@ -128,6 +128,12 @@
   .new-form footer .btn { height: 52px; font-size: 14px; }
   .new-form footer .pri { font-size: 16px; }
 
+  /* Servers */
+  .strip p { font-size: 12px; }
+  .send { font-size: 12px; }
+  .send input { height: 34px; }
+  .new-form .pack-file b { font-size: 13px; }
+
   /* Discover */
   .featured > img { left: 4%; width: 92%; }
   .featured .glass strong { font-size: 14px; }

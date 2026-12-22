@@ -25,6 +25,8 @@ export function Palette() {
     ...(current ? [{ label: 'Go to the selected world', key: <Key of="1" />, run: () => showWorld(current.id) }] : []),
     { label: 'New instance', key: <Key of="N" />, run: () => go({ page: 'new' }) },
     { label: 'Discover modpacks and mods', key: <Key of="2" />, run: () => go({ page: 'discover' }) },
+    { label: 'Servers', key: <Key of="3" />, run: () => go({ page: 'servers' }) },
+    { label: 'New server', run: () => go({ page: 'new-server' }) },
     { label: 'Open settings', key: <Key of="," />, run: () => go({ page: 'settings' }) },
     { label: `Switch to the ${dark ? 'light' : 'dark'} theme`, run: () => saveSettings({ theme: dark ? 'light' : 'dark' }) },
     { label: 'About XLauncher', run: () => openDialog('about') },

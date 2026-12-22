@@ -1,0 +1,153 @@
+import { constants } from 'node:fs';
+import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { NewServer, Server, ServerOptions, ServerPatch } from '@shared/types';
+import { DEFAULT_PORT, SCENES, SERVER_LOADERS } from '@shared/types';
+import { exists, plainName, readJson, writeFileSafe, writeJson } from './files';
+import { gameDir, getInstance, newId } from './instances';
+import { fullLoaderVersion } from './loaders';
+import { paths } from './paths';
+import { readOptions, unpackServerPack, writeOptions, writeProperties } from './server-files';
+import { openZip } from './zip';
+
+let all = new Map<string, Server>();
+let changed: () => void = () => {};
+
+export const onServersChanged = (listener: () => void) => void (changed = listener);
+
+export const serverFolder = (id: string) => join(paths.servers, plainName(id));
+const detailsFile = (id: string) => join(serverFolder(id), 'server.json');
+/** Where the server itself runs. */
+export const serverDir = (id: string) => join(serverFolder(id), 'server');
+/** How its Forge starts, once that is installed. */
+export const forgeFile = (id: string) => join(serverFolder(id), 'forge.json');
+const propertiesFile = (id: string) => join(serverDir(id), 'server.properties');
+
+export async function loadServers(): Promise<void> {
+  all = new Map();
+  for (const name of await readdir(paths.servers).catch(() => [])) {
+    const saved = await readJson<Server>(join(paths.servers, name, 'server.json'));
+    if (!saved?.name || !saved.mc || !SERVER_LOADERS.includes(saved.loader)) continue;
+    all.set(name, { ...saved, id: name, scene: SCENES.includes(saved.scene) ? saved.scene : 'meadow' });
+  }
+  changed();
+}
+
+/** Last started first, then newest first. */
+export const listServers = (): Server[] =>
+  [...all.values()].sort((a, b) => (b.lastStarted ?? 0) - (a.lastStarted ?? 0) || b.created - a.created);
+
+export function getServer(id: string): Server {
+  const server = all.get(id);
+  if (!server) throw new Error('That server no longer exists.');
+  return server;
+}
+
+/** Saves wait for each other, or an older one could be the last to finish. */
+const saves = new Map<string, Promise<void>>();
+
+async function saveServer(server: Server): Promise<void> {
+  const { id } = server;
+  all.set(id, server);
+  const save = (saves.get(id) ?? Promise.resolve()).catch(() => {}).then(() => writeJson(detailsFile(id), server));
+  saves.set(id, save);
+  await save;
+  changed();
+}
+
+export async function patchServer(id: string, patch: Partial<Server>): Promise<Server> {
+  const next = { ...getServer(id), ...patch, id };
+  await saveServer(next);
+  return next;
+}
+
+const memory = (gb: number) => Math.min(64, Math.max(1, Math.round(gb) || 4));
+
+/** Keeps only what the window may change, and only sensible values. */
+export function cleanServerPatch(patch: ServerPatch): ServerPatch {
+  const out: ServerPatch = {};
+  if (typeof patch.name === 'string' && patch.name.trim()) out.name = patch.name.trim().slice(0, 60);
+  if (patch.scene && SCENES.includes(patch.scene)) out.scene = patch.scene;
+  if (Number.isFinite(patch.ram)) out.ram = memory(patch.ram!);
+  return out;
+}
+
+const properties = (id: string) => readFile(propertiesFile(id), 'utf8').catch(() => '');
+
+export const serverOptions = async (id: string): Promise<ServerOptions> => readOptions(await properties(getServer(id).id));
+
+export async function setServerOptions(id: string, patch: Partial<ServerOptions>): Promise<ServerOptions> {
+  const text = writeOptions(await properties(getServer(id).id), patch);
+  await writeFileSafe(propertiesFile(id), text);
+  return readOptions(text);
+}
+
+/** The first port from the usual one on that no other server here has. */
+async function freePort(): Promise<number> {
+  const taken = new Set((await Promise.all([...all.keys()].map(serverOptions))).map((o) => o.port));
+  let port = DEFAULT_PORT;
+  while (taken.has(port)) port++;
+  return port;
+}
+
+export async function createServer(input: NewServer): Promise<Server> {
+  if (!input.mc || !SERVER_LOADERS.includes(input.loader)) throw new Error('Pick a Minecraft version and a mod loader.');
+  if (input.eula !== true) throw new Error("A server needs you to agree to Mojang's EULA first.");
+  const name = input.name.trim().slice(0, 60) || `Minecraft ${input.mc} server`;
+  const id = newId(name, 'server');
+  const dir = serverDir(id);
+  const port = await freePort();
+  try {
+    await mkdir(dir, { recursive: true });
+    if (input.pack) {
+      const zip = await openZip(input.pack);
+      try {
+        await unpackServerPack(zip, dir);
+      } finally {
+        zip.close();
+      }
+    }
+    let text = await properties(id);
+    // A pack can come with a port of its own, which another server here can have as well.
+    if (!input.pack || readOptions(text).port === DEFAULT_PORT) text = writeOptions(text, { port });
+    if (input.world) {
+      const from = join(gameDir(getInstance(input.world.instanceId).id), 'saves', plainName(input.world.world));
+      if (!(await exists(from))) throw new Error('That world is gone.');
+      await rm(join(dir, 'world'), { recursive: true, force: true });
+      await cp(from, join(dir, 'world'), { recursive: true, mode: constants.COPYFILE_FICLONE });
+      text = writeProperties(text, { 'level-name': 'world' });
+    }
+    await writeFileSafe(propertiesFile(id), text);
+    await writeFileSafe(join(dir, 'eula.txt'), 'eula=true\n');
+    const server: Server = {
+      id, name,
+      scene: SCENES.includes(input.scene) ? input.scene : 'meadow',
+      mc: input.mc,
+      loader: input.loader,
+      loaderVersion: input.loaderVersion && (await fullLoaderVersion(input.loader, input.mc, input.loaderVersion)),
+      ram: memory(input.ram),
+      created: Date.now(),
+    };
+    await saveServer(server);
+    return server;
+  } catch (error) {
+    all.delete(id);
+    await rm(serverFolder(id), { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export async function deleteServer(id: string): Promise<void> {
+  const server = getServer(id);
+  // Gone from here first, so nothing saves it again while its folder is being deleted.
+  all.delete(id);
+  try {
+    await saves.get(id)?.catch(() => {});
+    await rm(serverFolder(id), { recursive: true, force: true, maxRetries: 3 });
+    saves.delete(id);
+  } catch (error) {
+    all.set(id, server);
+    throw error;
+  }
+  changed();
+}

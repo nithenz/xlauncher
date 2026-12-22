@@ -1,48 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
+import { useEffect, useRef, useState } from 'react';
+import type { Loader, Scene } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
-import { compareVersions, releaseEra } from '@shared/versions';
-import { message, xl } from '../api';
-import type { Choice } from '../filter';
-import { day } from '../format';
-import { Select } from '../select';
-import { attempt, goBack, importPack, saveSettings, showInstance, useStore } from '../store';
+import { xl } from '../api';
+import { attempt, goBack, importPack, showInstance, useStore } from '../store';
 import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
+import { useVersions, VersionField } from './VersionField';
 
 const NAMES: Record<Scene, string> = {
   cherry: 'Petal Creek', meadow: 'Quiet Valley', snow: 'Northlight', mesa: 'Red Canyon', sky: 'Skyblock Zero', ocean: 'Saltwind',
   desert: 'Dunewalk', nether: 'Ember Deep', end: 'Pale End', retro: 'Old Faithful', mush: 'Sporeline', city: 'Night Shift',
   geode: 'Hollow Amethyst', jungle: 'Green Idol',
 };
-/** Versions people still build on, offered next to the newest one. */
-const CLASSICS = ['1.21.11', '1.21.1', '1.20.1', '1.12.2'];
 
 export function NewInstance() {
   const ram = useStore((s) => s.settings.ram);
-  const starred = useStore((s) => s.settings.starredVersions);
   const [scene, setScene] = useState<Scene>('cherry');
   const [name, setName] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
-  const [versions, setVersions] = useState<McVersion[]>();
-  const [problem, setProblem] = useState('');
-  const [mc, setMc] = useState('');
+  const picked = useVersions();
+  const { versions, problem, mc, info } = picked;
   const [loader, setLoader] = useState<Loader>('vanilla');
-  const [info, setInfo] = useState<VersionInfo>();
   const [memory, setMemory] = useState(ram);
   const [busy, setBusy] = useState(false);
-
-  const load = () => {
-    setProblem('');
-    xl.versions().then(
-      (list) => {
-        setVersions(list);
-        setMc((old) => old || (list.find((v) => v.type === 'release')?.id ?? ''));
-      },
-      (e: unknown) => setProblem(message(e)),
-    );
-  };
-  useEffect(load, []);
 
   // Typing replaces the suggested name. The search gives the focus back when it closes, which an autoFocus would come before.
   useEffect(() => {
@@ -55,28 +35,9 @@ export function NewInstance() {
   });
 
   useEffect(() => {
-    if (!mc) return;
-    let live = true;
-    setInfo(undefined);
-    xl.versionInfo(mc).then((i) => {
-      if (!live) return;
-      setInfo(i);
-      setLoader((l) => (i.loaders[l] ? l : 'vanilla'));
-    }, (e: unknown) => live && setProblem(message(e)));
-    return () => void (live = false);
-  }, [mc]);
+    if (info) setLoader((l) => (info.loaders[l] ? l : 'vanilla'));
+  }, [info]);
 
-  const quick = useMemo(() => {
-    const latest = versions?.find((v) => v.type === 'release')?.id;
-    return [...new Set([latest, ...CLASSICS])].filter((id): id is string => !!versions?.some((v) => v.id === id));
-  }, [versions]);
-  const every = useMemo<Choice[]>(() => {
-    const kind = (group: string, ...types: McVersion['type'][]) => (versions ?? []).filter((v) => types.includes(v.type))
-      .map((v) => ({ value: v.id, label: v.id, note: day(Date.parse(v.released)), group }));
-    // By number, as an update for an old version can come out after a new one.
-    const releases = kind('Releases', 'release').sort((a, b) => compareVersions(b.value, a.value));
-    return [...releases.map((r) => ({ ...r, part: releaseEra(r.value) })), ...kind('Snapshots', 'snapshot'), ...kind('Beta and alpha', 'old_beta', 'old_alpha')];
-  }, [versions]);
   const title = name ?? NAMES[scene];
   const create = async () => {
     setBusy(true);
@@ -111,20 +72,7 @@ export function NewInstance() {
             onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
           />
         </div>
-        <div className="stack">
-          <span className="label">Minecraft version</span>
-          {problem && !versions ? (
-            <div className="pair"><p>{problem}</p><button type="button" className="btn" onClick={load}>Try again</button></div>
-          ) : (
-            <>
-              <Segmented label="Minecraft version" className="tall mono" value={mc} options={quick.map((v) => ({ value: v, label: v }))} onChange={setMc} />
-              <Select
-                label="Every version" value={mc} choices={every} onChange={setMc} find="versions" first="Releases" hint={mc ? undefined : 'Loading versions'}
-                starred={starred} onStar={(v, on) => saveSettings({ starredVersions: on ? [...starred, v] : starred.filter((s) => s !== v) })}
-              />
-            </>
-          )}
-        </div>
+        <VersionField {...picked} />
         <div className="stack">
           <span className="label">Mod loader</span>
           <Segmented

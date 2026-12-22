@@ -1,13 +1,13 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
-import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, World, WorldList, WorldMod, WorldSpot, WorldVisitor } from '@shared/types';
+import { Fragment, useEffect, useId, useState, type ClipboardEvent, type ReactNode } from 'react';
+import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, Runtime, Screenshot, World, WorldList, WorldMod, WorldSpot, WorldVisitor } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
-import { attempt, go, installing, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
+import { attempt, go, installing, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
 import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
 import { Libraries } from './Libraries';
-import { LogFind } from './LogFind';
+import { LogView } from './LogView';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
@@ -438,97 +438,25 @@ function CommandLine({ command }: { command: CommandPart[][] }) {
   );
 }
 
-type Level = 'All' | 'Warnings' | 'Errors';
-/** The lines under an exception that say where it came from. */
-const TRACE = /^\s*(at |\.\.\. \d+ more)/;
-
 function Console({ id }: { id: string }) {
-  const [lines, setLines] = useState<LogLine[]>();
-  const [level, setLevel] = useState<Level>('All');
   const advanced = useAdvanced();
   const session = useStore((s) => s.sessions[id]);
-  const box = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  /** Keeps up with new lines only while the end of the log is in view. */
-  const follow = () => {
-    const el = box.current;
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  };
-
-  useEffect(() => {
-    let live = true;
-    const load = () => void attempt(xl.log(id)).then((l) => live && l && setLines(l));
-    load();
-    // New lines come in batches. The first batch can overlap with what was just loaded, so reload then.
-    let first = true;
-    const off = onLog((from, more) => {
-      if (from !== id) return;
-      if (first) {
-        first = false;
-        load();
-      } else setLines((old) => [...(old ?? []), ...more].slice(-5000));
-    });
-    return () => {
-      live = false;
-      off();
-    };
-  }, [id, session?.startedAt]);
-
-  const shown = useMemo(
-    () => (lines ?? []).filter((l) => level === 'All' || l.level === 'ERROR' || (level === 'Warnings' && l.level === 'WARN')),
-    [lines, level],
-  );
-  // A message and the stack trace under it count once.
-  const count = useMemo(() => {
-    const starts = (lines ?? []).filter((l, i, all) => l.time || l.text.startsWith('[') || (!TRACE.test(l.text) && all[i - 1]?.level !== l.level));
-    return { WARN: starts.filter((l) => l.level === 'WARN').length, ERROR: starts.filter((l) => l.level === 'ERROR').length };
-  }, [lines]);
-  useEffect(() => {
-    if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [shown]);
-  // The end of the log also stays in view when the log gets shorter, as it does below an open command.
-  useEffect(() => {
-    const el = box.current!;
-    const resized = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
-    });
-    resized.observe(el);
-    return () => resized.disconnect();
-  }, []);
-
-  const status =
-    session?.phase === 'running' ? 'The game is running.'
-    : session?.phase === 'launching' ? `${session.title}, ${session.pct}%`
-    : session?.error ? session.error
-    : session ? 'Last session closed normally.'
-    : lines?.length ? 'From the last session.' : '';
-
   return (
-    <main className="column">
-      <div className="tools">
-        <Segmented label="Log level" value={level} onChange={setLevel} options={[
-          { value: 'All', label: 'All' }, { value: 'Warnings', label: 'Warnings', count: count.WARN, tone: 'warn' }, { value: 'Errors', label: 'Errors', count: count.ERROR, tone: 'bad' },
-        ]} />
-        <LogFind log={box} lines={shown} filter={level} onJump={() => void (pinned.current = false)} onClose={follow}>
-          <p className={`grow clip ${session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}`} style={{ paddingLeft: 8 }} title={status}>{status}</p>
-        </LogFind>
-        <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
-        <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
-      </div>
-      {advanced && session?.command && <CommandLine command={session.command} />}
-      <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log" onScroll={follow}>
-        {shown.map((l, i) => (
-          <div key={i} className={TRACE.test(l.text) ? `${l.level} trace` : l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
-        ))}
-        {lines && !shown.length && (
-          <div><span /><span /><span>{level === 'All' ? 'Nothing yet. The log starts when you press Play.' : `No ${level.toLowerCase()} in this session.`}</span></div>
-        )}
-      </div>
-    </main>
+    <LogView
+      id={id} load={() => xl.log(id)} round={session?.startedAt} label="Game log" openLogs={() => xl.openFolder(id, 'logs')}
+      empty="Nothing yet. The log starts when you press Play." tone={session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}
+      status={(lines) =>
+        session?.phase === 'running' ? 'The game is running.'
+        : session?.phase === 'launching' ? `${session.title}, ${session.pct}%`
+        : session?.error ? session.error
+        : session ? 'Last session closed normally.'
+        : lines ? 'From the last session.' : ''}
+      above={advanced && session?.command && <CommandLine command={session.command} />}
+    />
   );
 }
 
-const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
+export const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
   <div className="stack"><label htmlFor={id}>{label}</label>{children}</div>
 );
 
