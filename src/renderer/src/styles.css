@@ -346,6 +346,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .tabs .credit { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--dim); }
 .tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px; }
 .tools .line-input { margin: 0 8px; }
+/* With nothing before it, it lines up with what is below. */
+.tools > .sr:first-child + .line-input { margin-left: 0; }
 .table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; }
 .table thead th { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg); font-size: 13px; font-weight: 400; color: var(--dim); }
 .table :is(th, td) { padding: 0 12px 0 0; border-bottom: 1px solid var(--line); }

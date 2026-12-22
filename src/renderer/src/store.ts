@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
-export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Paths';
+export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Libraries' | 'Paths';
 export type Route =
   | { page: 'library' }
   | { page: 'instance'; id: string; tab: Tab }
