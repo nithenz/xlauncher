@@ -125,9 +125,16 @@ function current(): string {
   return route.page === 'instance' ? route.id : (selectedInstance(get())?.id ?? '');
 }
 
+/** Saves what is being typed. Fields do that when they lose the focus, which doesn't happen when their page goes away. */
+export function leaveField() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 function command(name: Command) {
   if (name === 'about') return openAbout(true);
   if (!get().settings.onboarded) return;
+  // The palette gives the focus back when it closes, so it has to find it where it was.
+  if (name !== 'palette') leaveField();
   set({ aboutOpen: false });
   switch (name) {
     case 'library': return go({ page: 'library' });
@@ -165,6 +172,7 @@ export async function start() {
         const before = get().sessions[session.instanceId]?.phase;
         set((s) => ({ sessions: { ...s.sessions, [session.instanceId]: session } }));
         if (session.phase === 'running' && before !== 'running' && get().settings.openConsole) {
+          leaveField();
           go({ page: 'instance', id: session.instanceId, tab: 'Console' });
         }
         return;
