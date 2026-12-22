@@ -4,7 +4,8 @@ import { xl } from '../api';
 import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
-import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
+import { WindowSizeSelect } from '../select';
+import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [

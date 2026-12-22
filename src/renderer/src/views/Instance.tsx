@@ -4,7 +4,8 @@ import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
-import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
+import { Select, WindowSizeSelect } from '../select';
+import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useLoad } from '../ui';
 
 const TABS: Tab[] = ['Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
@@ -321,10 +322,10 @@ function Options({ instance }: { instance: Instance }) {
           </Field>
           <Memory id="opt-ram" label="Memory" value={instance.ram} onChange={(ram) => save({ ram })} />
           <Field id="opt-java" label="Java runtime">
-            <select id="opt-java" className="field" value={instance.java} onChange={(e) => save({ java: e.target.value })}>
-              <option value="auto">{instance.javaMajor ? `Java ${instance.javaMajor}, picked for this version` : 'Picked for this version'}</option>
-              {runtimes?.map((r) => <option key={r.id} value={r.id}>Java {r.major} ({r.build}, {r.managed ? 'XLauncher' : 'yours'})</option>)}
-            </select>
+            <Select id="opt-java" value={instance.java} onChange={(java) => save({ java })} find="Java runtimes" choices={[
+              { value: 'auto', label: instance.javaMajor ? `Java ${instance.javaMajor}, picked for this version` : 'Picked for this version' },
+              ...(runtimes ?? []).map((r) => ({ value: r.id, label: `Java ${r.major} (${r.build}, ${r.managed ? 'XLauncher' : 'yours'})` })),
+            ]} />
           </Field>
           <Field id="opt-size" label="Game window">
             <WindowSizeSelect id="opt-size" value={instance.window} inherit onChange={(window) => save({ window })} />
