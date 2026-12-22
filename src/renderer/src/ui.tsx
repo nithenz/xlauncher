@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
 import { chunkUrl, sceneColor } from './chunk';
-import { attempt, installing, phaseOf, play, stop, toast, useStore } from './store';
+import { attempt, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
 
 export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
@@ -45,8 +45,7 @@ export function useEscape(run: () => void) {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.aboutOpen) return;
-      // Fields save when they lose the focus, which doesn't happen when their page goes away.
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      leaveField();
       run();
     };
     window.addEventListener('keydown', key);

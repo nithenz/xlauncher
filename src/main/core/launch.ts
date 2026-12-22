@@ -211,16 +211,41 @@ export function commandLines(program: string, args: string[], platform: NodeJS.P
     // Windows programs read a backslash as itself, except in front of a quote.
     return /^[\w@+=:,./\\-]+$/.test(plain) ? part : `"${part.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&')}"`;
   };
-  const lines = [quote(program)];
+  return [[program], ...groupOptions(args)].map((option) => option.map(quote).join(' '));
+}
+
+/** Keeps each option together with its value. */
+function groupOptions(args: string[]): string[][] {
+  const options: string[][] = [];
   let takesValue = false;
   for (const arg of args) {
     const isValue: boolean = takesValue && !arg.startsWith('-');
-    if (isValue) lines.push(`${lines.pop()} ${quote(arg)}`);
-    else lines.push(quote(arg));
+    if (isValue) options.at(-1)!.push(arg);
+    else options.push([arg]);
     // Java's own -X and -D settings are complete as they are. What follows them is the main class.
-    takesValue = !isValue && /^(-cp|-classpath|-p|--[\w-]+)$/.test(arg);
+    takesValue = !isValue && /^(-cp|-classpath|-p|--[\w.-]+)$/.test(arg);
   }
-  return lines;
+  return options;
+}
+
+/** Options that add to each other instead of replacing the one before, and the paths that the game can't start without. */
+const ADDS_UP = /^--(add-\w+|enable-native-access|patch-module|[\w-]+-path|tweakClass)(=|$)/;
+/** Other names for the same setting. */
+const SAME: Record<string, string> = { MaxHeapSize: '-Xmx', InitialHeapSize: '-Xms', ThreadStackSize: '-Xss' };
+
+/** What an option sets, whatever its value: -Xmx for -Xmx6G, -Dkey for -Dkey=value. Two options with the same key can't both apply. */
+function optionKey(option: string[]): string {
+  const [first = ''] = option;
+  const flag = /^-XX:[+-]?(\w+)/.exec(first)?.[1];
+  if (flag) return SAME[flag] ?? `-XX:${flag}`;
+  const name = ADDS_UP.test(first) ? undefined : /^(--[^=]+|-D[^=]+|-X[a-zA-Z]+(:\w+(?==))?)/.exec(first)?.[0];
+  return name ?? option.join(' ');
+}
+
+/** The value an option has in the end. */
+export function optionValue(args: string[], name: string): string | undefined {
+  const option = groupOptions(args).findLast((o) => optionKey(o) === name);
+  return option && (option[1] ?? option[0]!.slice(name.length + 1));
 }
 
 /** Finds what has a short name in a line of a command: folders, and names that are already in it. A folder inside another one goes first. */
@@ -238,6 +263,7 @@ export interface LaunchInput {
   gameDir: string;
   ram: number;
   jvmArgs: string;
+  gameArgs: string;
   window: WindowSize;
   quickPlay: QuickPlay;
   launcherVersion: string;
@@ -297,9 +323,17 @@ export function buildArguments(input: LaunchInput): string[] {
       typeof a === 'string' ? [a] : allowed(a.rules, target, features) ? ([] as string[]).concat(a.value) : [],
     );
 
-  const own = splitArguments(input.jvmArgs);
+  // Java's options go before the main class and the game's go after it. What a person typed replaces the same option there.
+  const ownJvm = groupOptions(splitArguments(input.jvmArgs).map(fill));
+  const ownGame = groupOptions(splitArguments(input.gameArgs).map(fill));
   // Mojang's suggested tuning only applies when the person has none of their own.
-  const tuning = own.length ? own : flatten(version.arguments?.['default-user-jvm']);
+  const tuning = ownJvm.length ? ownJvm.flat() : flatten(version.arguments?.['default-user-jvm']).map(fill);
+  const taken = new Set(ownJvm.map(optionKey));
+  // Java doesn't start with a minimum above the maximum, so leave the minimum to Java as well.
+  if (taken.has('-Xmx')) taken.add('-Xms');
+  /** Java's options stay in the order they were typed, because some only work after another one. */
+  const untaken = (args: string[]) => groupOptions(args.map(fill)).filter((o) => !taken.has(optionKey(o))).flat();
+
   const jvm = version.arguments?.jvm?.length
     ? flatten(version.arguments.jvm)
     : ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'];
@@ -319,12 +353,17 @@ export function buildArguments(input: LaunchInput): string[] {
     game.push('--server', address, '--port', port);
   }
 
+  // The game doesn't start when it gets the same option twice.
+  const options = groupOptions(game.map(fill));
+  const keys = new Set(options.map(optionKey));
+  const replaced = options.map((o) => ownGame.findLast((mine) => optionKey(mine) === optionKey(o)) ?? o);
+  const added = ownGame.filter((mine) => !keys.has(optionKey(mine)));
+
   return [
-    `-Xms${Math.min(input.ram, 1)}G`,
-    ...tuning.map(fill),
-    `-Xmx${input.ram}G`,
-    ...jvm.map(fill),
+    ...untaken([`-Xms${Math.min(input.ram, 1)}G`]),
+    ...tuning,
+    ...untaken([`-Xmx${input.ram}G`, ...jvm]),
     version.mainClass,
-    ...game.map(fill),
+    ...[...replaced, ...added].flat(),
   ];
 }

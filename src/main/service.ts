@@ -14,7 +14,7 @@ import { exists, folderSize, plainName, readJson, writeJson } from './core/files
 import { ensureFiles, gate } from './core/http';
 import * as store from './core/instances';
 import * as java from './core/java';
-import { buildArguments, canQuickPlay, commandLines, nameParts, prepare, TOKEN } from './core/launch';
+import { buildArguments, canQuickPlay, commandLines, nameParts, optionValue, prepare, TOKEN } from './core/launch';
 import { loaderSupports } from './core/loaders';
 import { instancePaths } from './core/locations';
 import { LogReader, parsePlain } from './core/logs';
@@ -42,6 +42,7 @@ const DEFAULTS: Settings = {
   statusBar: false,
   ram: 4,
   jvmArgs: '',
+  gameArgs: '',
   window: 'default',
   checkFiles: true,
   tray: true,
@@ -222,13 +223,16 @@ export class Service {
         prepared, player, gameDir, quickPlay,
         ram: instance.ram,
         jvmArgs: instance.jvmArgs || this.settings.jvmArgs,
+        gameArgs: instance.gameArgs || this.settings.gameArgs,
         window: instance.window === 'default' ? this.settings.window : instance.window,
         launcherVersion: app.getVersion(),
       });
       if (prepared.javaStandIn) note(`Couldn't download Java ${prepared.javaMajor}, so this uses the one in ${prepared.java}`);
       const ignored = java.meddlers();
       if (ignored.length) note(`Leaving out ${ignored.join(' and ')}, which this computer sets for every Java`);
-      note(`Java ${prepared.javaMajor}, ${instance.ram} GB, ${player.demo ? 'demo mode' : `playing as ${player.name}`}`);
+      // Typed arguments can replace the memory and the name.
+      const memory = args.includes(`-Xmx${instance.ram}G`) ? `${instance.ram} GB, ` : '';
+      note(`Java ${prepared.javaMajor}, ${memory}${player.demo ? 'demo mode' : `playing as ${optionValue(args, '--username') ?? player.name}`}`);
       await this.play(run, prepared.java, args, gameDir, player.demo ? '' : player.token, player.demo);
     } catch (error) {
       if (run.abort.signal.aborted) return this.update(run, { phase: 'ended', exitCode: null });
