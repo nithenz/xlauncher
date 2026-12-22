@@ -5,6 +5,7 @@ import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, WindowSizeSelect } from '../ui';
+import { LogFind } from './LogFind';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
@@ -271,6 +272,11 @@ function Console({ id }: { id: string }) {
   const session = useStore((s) => s.sessions[id]);
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  /** Keeps up with new lines only while the end of the log is in view. */
+  const follow = () => {
+    const el = box.current;
+    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
 
   useEffect(() => {
     let live = true;
@@ -317,15 +323,13 @@ function Console({ id }: { id: string }) {
         <Segmented label="Log level" value={level} onChange={setLevel} options={[
           { value: 'All', label: 'All' }, { value: 'Warnings', label: 'Warnings', count: count.WARN, tone: 'warn' }, { value: 'Errors', label: 'Errors', count: count.ERROR, tone: 'bad' },
         ]} />
-        <p className={`grow clip ${session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}`} style={{ paddingLeft: 8 }} title={status}>{status}</p>
+        <LogFind log={box} lines={shown} filter={level} onJump={() => void (pinned.current = false)} onClose={follow}>
+          <p className={`grow clip ${session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}`} style={{ paddingLeft: 8 }} title={status}>{status}</p>
+        </LogFind>
         <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
         <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
       </div>
-      <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}>
+      <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log" onScroll={follow}>
         {shown.map((l, i) => (
           <div key={i} className={TRACE.test(l.text) ? `${l.level} trace` : l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
         ))}
