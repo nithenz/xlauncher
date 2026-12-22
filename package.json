@@ -1,7 +1,7 @@
 {
   "name": "xlauncher",
   "productName": "XLauncher",
-  "version": "0.1.0-alpha.27",
+  "version": "0.1.0-alpha.29",
   "description": "A cross-platform Minecraft launcher",
   "license": "MIT",
   "private": true,
@@ -31,6 +31,7 @@
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
+    "@tanstack/react-query": "^5.108.9",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

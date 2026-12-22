@@ -54,7 +54,7 @@ export function App() {
   return (
     <div className={frame}>
       <Titlebar />
-      {route.page === 'discover' ? <Discover key={route.target} target={route.target} />
+      {route.page === 'discover' ? <Discover key={route.target} target={route.target} kind={route.kind} />
         : route.page === 'settings' ? <Settings />
         : route.page === 'new' ? <NewInstance />
         : shown && route.page === 'instance' ? <InstancePage key={shown.id} instance={shown} tab={route.tab} />

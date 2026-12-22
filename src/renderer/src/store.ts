@@ -1,12 +1,13 @@
 import { create } from 'zustand';
-import type { Command, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
+import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
 export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Paths';
 export type Route =
   | { page: 'library' }
   | { page: 'instance'; id: string; tab: Tab }
-  | { page: 'discover'; target?: string }
+  /** With an instance to install to, and what to look for. */
+  | { page: 'discover'; target?: string; kind?: ContentKind }
   | { page: 'settings' }
   | { page: 'new' };
 
