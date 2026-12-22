@@ -42,6 +42,10 @@ export function bytes(n: number): string {
 export const titleSize = (name: string, max: number) =>
   `calc(${Math.round(max * (name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48))}px * var(--title))`;
 
+/** Where some text is in a line, in any case. Gives the start and end of each place. */
+export const occurrences = (line: string, text: string): [number, number][] =>
+  [...line.matchAll(new RegExp(text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'giu'))].map((m) => [m.index, m.index + m[0].length]);
+
 export const versionLine = (i: Pick<Instance, 'mc' | 'loader'>) => `${i.mc} ${LOADER_NAMES[i.loader]}`;
 
 export function javaLabel(i: Instance, runtimes: Runtime[] = []): string {
