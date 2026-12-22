@@ -79,7 +79,7 @@ body {
 }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1, h2, h3 { font-weight: 600; }
-button, input, select, textarea { font: inherit; color: inherit; }
+button, input, select, textarea, kbd { font: inherit; color: inherit; }
 button { padding: 0; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; }
 button:disabled { cursor: default; }
 img { display: block; -webkit-user-drag: none; }
@@ -157,7 +157,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .line-input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; border-bottom: 1px solid var(--line2); background: transparent; font-size: 15px; outline: 0; }
 .line-input:focus { border-bottom-color: var(--fg); }
 .fine, .field.fine { font-size: 13px; }
-.kbd { font: 12px var(--mono); }
+.keys { flex: none; display: inline-flex; gap: 4px; }
+.keys kbd {
+  display: flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px;
+  border-radius: min(var(--r2), 4px); background: color-mix(in srgb, var(--fg) 7%, transparent); font-size: 12px; font-weight: 500; color: var(--mid);
+}
 .spin { width: 6px; height: 6px; background: var(--acc); animation: pulse .9s ease-in-out infinite alternate; }
 
 /* Window */
@@ -452,7 +456,6 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .palette { width: 100%; max-width: 640px; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; background: var(--glass); backdrop-filter: blur(32px) saturate(1.6); box-shadow: 0 32px 80px rgba(0, 0, 0, .45); }
 .palette > header { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line2); }
 .palette input { flex: 1; min-width: 0; height: 64px; border: 0; outline: 0; background: transparent; font-size: 20px; letter-spacing: -.02em; }
-.palette > header .btn { height: 32px; }
 .palette > div { padding: 8px; }
 .palette > div + div { border-top: 1px solid var(--line2); }
 .palette [role='option'] { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: var(--r2); font-size: 15px; cursor: pointer; }

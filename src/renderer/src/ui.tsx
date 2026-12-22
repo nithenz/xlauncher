@@ -44,10 +44,10 @@ export function PathLine({ name, path, missing, open }: { name: string; path: st
   );
 }
 
-/** Writes a shortcut the way the computer it runs on does. */
-export function Key({ of }: { of: string }) {
+/** A shortcut with a cap for each key, written the way the computer it runs on does. Alone is without ⌘ or Ctrl. */
+export function Key({ of, alone }: { of: string; alone?: boolean }) {
   const mac = useMac();
-  return <kbd className="kbd">{mac ? `⌘${of}` : `Ctrl ${of}`}</kbd>;
+  return <kbd className="keys">{!alone && <kbd>{mac ? '⌘' : 'Ctrl'}</kbd>}<kbd>{of}</kbd></kbd>;
 }
 
 export interface Option<T extends string> {
