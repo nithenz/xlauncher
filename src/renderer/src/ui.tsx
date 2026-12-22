@@ -29,6 +29,21 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefi
   return [value, useCallback(() => setRound((n) => n + 1), [])];
 }
 
+/** Runs something on Escape, unless what is open on top or has the focus uses the key itself. */
+export function useEscape(run: () => void) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.aboutOpen) return;
+      // Fields save when they lose the focus, which doesn't happen when their page goes away.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      run();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+}
+
 /** A path with its last part standing out, a button to copy it and one to get there. */
 export function PathLine({ name, path, missing, open }: { name: string; path: string; missing?: boolean; open?: { label: string; run: () => Promise<void> } }) {
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
@@ -125,17 +140,16 @@ export function WindowSizeSelect({ id, value, onChange, inherit }: { id: string;
 export function PlayButton({ instance, compact }: { instance: Instance; compact?: boolean }) {
   const session = useStore((s) => s.sessions[instance.id]);
   const job = useStore((s) => installing(s.jobs, instance.id));
-  const mac = useMac();
   const phase = phaseOf(session);
   const label = job ? (job.state === 'paused' ? 'Paused' : 'Installing') : phase === 'idle' ? 'Play' : phase === 'running' ? 'Stop' : 'Preparing';
-  const hint = job ? `${job.pct}%` : phase === 'idle' ? '⏎' : phase === 'running' ? (mac ? '⌘.' : 'Ctrl .') : `${session!.pct}%`;
+  const pct = job ? job.pct : phase === 'launching' ? session!.pct : undefined;
   return (
     <button
       type="button" className={`play ${compact ? 'compact' : ''} ${phase === 'running' ? 'stop' : ''}`} disabled={!!job || phase === 'launching'}
       onClick={() => (phase === 'running' ? stop(instance.id) : play(instance.id))}
     >
       <span>{label}</span>
-      <span className="mono">{hint}</span>
+      {pct !== undefined ? <span className="mono">{pct}%</span> : phase === 'running' ? <StopFilledIcon /> : <PlayFilledIcon />}
     </button>
   );
 }
@@ -149,6 +163,26 @@ export function Face({ account, size }: { account?: Account; size: number }) {
     </svg>
   );
 }
+
+export const PlayIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4v16l13 -8l-13 -8" /></svg>
+);
+
+export const ArrowIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l14 0" /><path d="M15 16l4 -4" /><path d="M15 8l4 4" /></svg>
+);
+
+export const PlusIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
+);
+
+const PlayFilledIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4v16a1 1 0 0 0 1.524 .852l13 -8a1 1 0 0 0 0 -1.704l-13 -8a1 1 0 0 0 -1.524 .852z" /></svg>
+);
+
+const StopFilledIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 2h-14a3 3 0 0 0 -3 3v14a3 3 0 0 0 3 3h14a3 3 0 0 0 3 -3v-14a3 3 0 0 0 -3 -3z" /></svg>
+);
 
 export const Glyph = ({ size }: { size: number }) => (
   <svg className="glyph" width={size} height={size} viewBox="0 0 5 5" shapeRendering="crispEdges" role="img" aria-label="XLauncher">

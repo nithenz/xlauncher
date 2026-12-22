@@ -1,25 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
-import { bytes, day, dayInline, played, titleSize } from '../format';
+import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
-import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
+import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, WindowSizeSelect } from '../ui';
 
-const TABS: Tab[] = ['Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
+const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
 export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }) {
   const { id } = instance;
   const advanced = useAdvanced();
-  const root = useStore((s) => s.gameDir);
-  const rootLabel = useStore((s) => s.gameDirLabel);
-  const [paths] = useLoad(async () => (advanced ? xl.instancePaths(id) : undefined), [id, tab, advanced, instance.lastPlayed]);
+  const [paths] = useLoad(async () => (tab === 'Paths' ? xl.instancePaths(id) : undefined), [id, tab, instance.lastPlayed]);
   const [mods] = useLoad(() => xl.content(id, 'mod'), [id, tab]);
   const [worlds, reloadWorlds] = useLoad(() => xl.worlds(id), [id, tab, instance.lastPlayed]);
   const [shots] = useLoad(() => xl.screenshots(id), [id, tab, instance.lastPlayed]);
   const counts: Partial<Record<Tab, number>> = { Mods: mods?.length, Worlds: worlds?.worlds.length, Screenshots: shots?.length };
   const loader = instance.loader === 'vanilla' ? '' : ` with ${LOADER_NAMES[instance.loader]}`;
   const time = played(instance.playtime);
+  useEscape(() => {
+    useStore.setState({ selected: id });
+    go({ page: 'library' });
+  });
 
   return (
     <div className="column">
@@ -32,7 +34,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
             {instance.lastPlayed ? `Last played ${dayInline(instance.lastPlayed)}${instance.lastWorld ? ` in ${instance.lastWorld}` : ''}.` : 'Not played yet.'}
             {time && ` ${time} in total.`}
           </p>
-          {advanced && paths?.[0] && <p className="where mono selectable">{paths[0].path.replace(root, () => rootLabel)}</p>}
+          {advanced && <p className="ident mono selectable">{id}</p>}
         </div>
         <div className="actions">
           <button type="button" className="btn big" onClick={() => void attempt(xl.openFolder(id))}>Open folder</button>
@@ -46,6 +48,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
           </button>
         ))}
       </div>
+      {tab === 'Details' && <Details instance={instance} />}
       {tab === 'Mods' && <Content instance={instance} />}
       {tab === 'Worlds' && <Worlds instance={instance} list={worlds} reload={reloadWorlds} />}
       {tab === 'Screenshots' && <Shots id={id} shots={shots} />}
@@ -53,6 +56,42 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
       {tab === 'Options' && <Options instance={instance} />}
       {tab === 'Paths' && <Paths id={id} paths={paths} />}
     </div>
+  );
+}
+
+function Details({ instance }: { instance: Instance }) {
+  const { id } = instance;
+  const [runtimes] = useLoad<Runtime[]>(() => xl.runtimes(), []);
+  const [size] = useLoad(() => xl.instanceSize(id), [id]);
+  const groups: [title: string, facts: [label: string, value: string | undefined][]][] = [
+    ['Setup', [
+      ['Minecraft', instance.mc],
+      ['Loader', [LOADER_NAMES[instance.loader], instance.loaderVersion].filter(Boolean).join(' ')],
+      ['Runtime', javaLabel(instance, runtimes)],
+      ['Memory', `${instance.ram} GB`],
+      ['Modpack', instance.pack?.title],
+    ]],
+    ['Activity', [
+      ['Last played', instance.lastPlayed ? dayTime(instance.lastPlayed) : 'Not yet'],
+      ['Last world', instance.lastWorld],
+      ['Play time', played(instance.playtime) || (instance.lastPlayed ? 'Under a minute' : 'None')],
+      ['Created', day(instance.created)],
+      ['Size', size === undefined ? 'Measuring' : bytes(size)],
+    ]],
+  ];
+  return (
+    <main className="grow scroll">
+      <div className="options info">
+        {groups.map(([title, facts]) => (
+          <section key={title}>
+            <h2>{title}</h2>
+            <dl className="facts">
+              {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className="mono selectable">{value}</dd></Fragment>)}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </main>
   );
 }
 

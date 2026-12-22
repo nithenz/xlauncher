@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
 import { sceneColor } from './chunk';
-import { dismiss, go, importPack, openPalette, play, selectedInstance, useStore } from './store';
+import { dismiss, go, importPack, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
 import { Discover } from './views/Discover';
@@ -34,25 +34,15 @@ export function App() {
   document.documentElement.style.setProperty('--world', sceneColor((shown ?? selected)?.scene ?? 'meadow'));
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      // Enter plays the selected world when nothing else wants the key.
-      const idle = e.target === document.body && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat;
-      const s = useStore.getState();
-      if (e.key !== 'Enter' || !idle || s.palette || s.aboutOpen || !s.settings.onboarded) return;
-      const id = s.route.page === 'instance' ? s.route.id : s.route.page === 'library' && s.settings.view === 'world' ? selectedInstance(s)?.id : undefined;
-      if (id) play(id);
-    };
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
       if (file && useStore.getState().settings.onboarded) void importPack(xl.pathFor(file));
     };
-    window.addEventListener('keydown', key);
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);
     return () => {
-      window.removeEventListener('keydown', key);
       window.removeEventListener('dragover', over);
       window.removeEventListener('drop', drop);
     };
@@ -77,15 +67,12 @@ export function App() {
   );
 }
 
-const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
-
 function Titlebar() {
-  const page = useStore((s) => s.route.page);
+  const active = useStore((s) => tabOf(s.route));
   const account = useStore((s) => s.accounts.find((a) => a.active));
-  const active = page === 'instance' || page === 'new' ? 'library' : page;
   return (
     <header className="titlebar">
-      <Glyph size={20} />
+      <button type="button" className="home" aria-label="Home" onClick={() => showWorld()}><Glyph size={20} /></button>
       <nav aria-label="Main">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => go({ page: id })}>{label}</button>
