@@ -72,8 +72,13 @@
   .empty p { font-size: 14px; }
 
   /* Library, grid */
+  .banner { height: 300px; }
+  .banner-info { flex-basis: 390px; min-width: 300px; }
+  .banner .facts { max-width: none; }
+  .banner .live-panel .clock { font-size: 22px; }
+  .banner .facts dt { font-size: 12px; }
   .bar { min-height: 52px; }
-  .bar h1 { font-size: 17px; }
+  .bar h2 { font-size: 17px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .tile > :first-child { max-width: 176px; }
   .tile b { font-size: 15px; }
@@ -184,6 +189,10 @@
   /* Small windows */
   @media (max-width: 1120px) {
     .instances { width: 236px; }
+    .banner-info { flex-basis: 320px; }
     .featured .btn { width: 100%; }
+  }
+  @media (max-height: 760px) {
+    .tile > :first-child { max-width: 120px; }
   }
 }

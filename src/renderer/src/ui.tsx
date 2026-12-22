@@ -77,6 +77,7 @@ export function Key({ of, alone }: { of: string; alone?: boolean }) {
 export interface Option<T extends string> {
   value: T;
   label: string;
+  icon?: ReactNode;
   disabled?: boolean;
   /** Shown after the label when there is something to count. */
   count?: number;
@@ -94,7 +95,7 @@ export function Segmented<T extends string>(props: {
     <div role="group" aria-label={props.label} className={`seg ${props.className ?? ''}`}>
       {props.options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === props.value} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
-          {o.label}{!!o.count && <span className={`mono ${o.tone ?? ''}`}>{o.count}</span>}
+          {o.icon}{o.label}{!!o.count && <span className={`mono ${o.tone ?? ''}`}>{o.count}</span>}
         </button>
       ))}
     </div>
@@ -169,6 +170,14 @@ export const PlusIcon = ({ size = 16 }: { size?: number }) => (
 
 export const SortIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16" /><path d="M6 12h12" /><path d="M9 18h6" /></svg>
+);
+
+export const ListIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l11 0" /><path d="M9 12l11 0" /><path d="M9 18l11 0" /><path d="M5 6l0 .01" /><path d="M5 12l0 .01" /><path d="M5 18l0 .01" /></svg>
+);
+
+export const GridIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" /><path d="M4 12l16 0" /><path d="M12 4l0 16" /></svg>
 );
 
 const PlayFilledIcon = () => (
