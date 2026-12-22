@@ -2,16 +2,26 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
 import { chunkUrl, sceneColor } from './chunk';
-import { attempt, installing, phaseOf, play, stop, toast, useStore } from './store';
+import { attempt, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
 
 export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
+);
+
+/** Points right, and down inside an .opener that is open. */
+export const Chevron = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
 );
 
 /** Gives an element the color of a world. Use it with the class in-world. */
 export const worldColor = (scene: Scene) => ({ '--world': sceneColor(scene) }) as CSSProperties;
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
+
+const SHOW_FILE: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Show in Finder', win32: 'Show in File Explorer' };
+
+/** What showing a file in its folder is called, by the name of the app that opens. */
+export const useShowFile = () => useStore((s) => SHOW_FILE[s.platform] ?? 'Show in folder');
 
 /** Whether to show paths and technical details. */
 export const useAdvanced = () => useStore((s) => s.settings.mode !== 'default');
@@ -35,8 +45,7 @@ export function useEscape(run: () => void) {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.aboutOpen) return;
-      // Fields save when they lose the focus, which doesn't happen when their page goes away.
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      leaveField();
       run();
     };
     window.addEventListener('keydown', key);

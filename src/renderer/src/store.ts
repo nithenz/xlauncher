@@ -14,6 +14,12 @@ export type Route =
 export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
+/** A link in a toast. */
+export interface ToastAction {
+  label: string;
+  run: () => Promise<void>;
+}
+
 interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   ready: boolean;
   sessions: Record<string, Session>;
@@ -24,7 +30,7 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   selected: string;
   palette: boolean;
   aboutOpen: boolean;
-  toasts: { id: number; text: string; bad: boolean }[];
+  toasts: { id: number; text: string; bad: boolean; action?: ToastAction }[];
 }
 
 export const useStore = create<State>(() => ({
@@ -53,10 +59,10 @@ export const useStore = create<State>(() => ({
 const { setState: set, getState: get } = useStore;
 
 let toastId = 0;
-export function toast(text: string, bad = false) {
+export function toast(text: string, bad = false, action?: ToastAction) {
   if (get().toasts.some((t) => t.text === text)) return;
   const id = ++toastId;
-  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad, action }] }));
   setTimeout(() => dismiss(id), 8000);
 }
 export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
@@ -134,9 +140,16 @@ function current(): string {
   return route.page === 'instance' ? route.id : (selectedInstance(get())?.id ?? '');
 }
 
+/** Saves what is being typed. Fields do that when they lose the focus, which doesn't happen when their page goes away. */
+export function leaveField() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 function command(name: Command) {
   if (name === 'about') return openAbout(true);
   if (!get().settings.onboarded) return;
+  // The palette gives the focus back when it closes, so it has to find it where it was.
+  if (name !== 'palette') leaveField();
   set({ aboutOpen: false });
   switch (name) {
     case 'library': return go({ page: 'library' });
@@ -174,6 +187,7 @@ export async function start() {
         const before = get().sessions[session.instanceId]?.phase;
         set((s) => ({ sessions: { ...s.sessions, [session.instanceId]: session } }));
         if (session.phase === 'running' && before !== 'running' && get().settings.openConsole) {
+          leaveField();
           go({ page: 'instance', id: session.instanceId, tab: 'Console' });
         }
         return;

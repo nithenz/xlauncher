@@ -14,7 +14,7 @@ import { exists, folderSize, plainName, readJson, writeJson } from './core/files
 import { ensureFiles, gate } from './core/http';
 import * as store from './core/instances';
 import * as java from './core/java';
-import { buildArguments, canQuickPlay, prepare } from './core/launch';
+import { buildArguments, canQuickPlay, commandLines, nameParts, optionValue, prepare, TOKEN } from './core/launch';
 import { loaderSupports } from './core/loaders';
 import { instancePaths } from './core/locations';
 import { LogReader, parsePlain } from './core/logs';
@@ -43,6 +43,7 @@ const DEFAULTS: Settings = {
   statusBar: false,
   ram: 4,
   jvmArgs: '',
+  gameArgs: '',
   window: 'default',
   checkFiles: true,
   tray: true,
@@ -90,6 +91,8 @@ export class Service {
   private readonly jobs = new Map<string, Job>();
   private readonly logs = new Map<string, LogLine[]>();
   private readonly pendingLog = new Map<string, LogLine[]>();
+  /** Where modpacks were exported to. Only these can be shown, not any path the window asks for. */
+  private readonly exported = new Set<string>();
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
@@ -221,13 +224,16 @@ export class Service {
         prepared, player, gameDir, quickPlay,
         ram: instance.ram,
         jvmArgs: instance.jvmArgs || this.settings.jvmArgs,
+        gameArgs: instance.gameArgs || this.settings.gameArgs,
         window: instance.window === 'default' ? this.settings.window : instance.window,
         launcherVersion: app.getVersion(),
       });
       if (prepared.javaStandIn) note(`Couldn't download Java ${prepared.javaMajor}, so this uses the one in ${prepared.java}`);
       const ignored = java.meddlers();
       if (ignored.length) note(`Leaving out ${ignored.join(' and ')}, which this computer sets for every Java`);
-      note(`Java ${prepared.javaMajor}, ${instance.ram} GB, ${player.demo ? 'demo mode' : `playing as ${player.name}`}`);
+      // Typed arguments can replace the memory and the name.
+      const memory = args.includes(`-Xmx${instance.ram}G`) ? `${instance.ram} GB, ` : '';
+      note(`Java ${prepared.javaMajor}, ${memory}${player.demo ? 'demo mode' : `playing as ${optionValue(args, '--username') ?? player.name}`}`);
       await this.play(run, prepared.java, args, gameDir, player.demo ? '' : player.token, player.demo);
     } catch (error) {
       if (run.abort.signal.aborted) return this.update(run, { phase: 'ended', exitCode: null });
@@ -238,6 +244,11 @@ export class Service {
 
   private play(run: Running, javaPath: string, args: string[], cwd: string, token: string, demo: boolean): Promise<void> {
     const id = run.session.instanceId;
+    const hide = (text: string, name: string) => (token ? text.replaceAll(token, name) : text);
+    this.update(run, {
+      command: commandLines(javaPath, args.map((arg) => hide(arg, TOKEN)))
+        .map((line) => nameParts(line, [[TOKEN], ['$instance_path', store.folder(id)], ['$xlmc_path', paths.root]])),
+    });
     return new Promise((resolve, reject) => {
       const child = spawn(javaPath, args, {
         cwd,
@@ -260,10 +271,8 @@ export class Service {
         if (this.settings.hideWhilePlaying) this.window()?.hide();
         resolve();
       });
-      const hide = (line: LogLine) =>
-        this.log(id, token ? { ...line, text: line.text.replaceAll(token, '[token]') } : line);
       for (const stream of [child.stdout!, child.stderr!]) {
-        const reader = new LogReader(hide);
+        const reader = new LogReader((line) => this.log(id, { ...line, text: hide(line.text, '[token]') }));
         stream.setEncoding('utf8').on('data', (chunk: string) => reader.write(chunk)).on('end', () => reader.end());
       }
       child.once('close', (code) => void this.closed(run, code));
@@ -478,7 +487,12 @@ export class Service {
       const { filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
       if (!filePath) return null;
       await exportPack(instance, filePath);
+      this.exported.add(filePath);
       return filePath;
+    },
+    showExport: async (path) => {
+      if (!this.exported.has(path) || !(await exists(path))) throw new Error("That file isn't there any more.");
+      shell.showItemInFolder(path);
     },
 
     launch: (id, target) => this.run(id, { world: target?.world && plainName(target.world), server: target?.server }),

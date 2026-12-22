@@ -5,7 +5,7 @@ import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
 import { WindowSizeSelect } from '../select';
-import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
+import { Chevron, Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
@@ -62,6 +62,7 @@ export function Settings() {
   const advanced = useAdvanced();
   const [runtimes, reload, detecting, detect] = useRuntimes(advanced);
   const [jvm, setJvm] = useState(settings.jvmArgs);
+  const [game, setGame] = useState(settings.gameArgs);
   const light = document.documentElement.dataset.theme === 'light';
   const bar = platform === 'darwin' ? 'menu bar' : 'tray';
 
@@ -178,6 +179,14 @@ export function Settings() {
             <input id="set-jvm" className="field mono fine" spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
               onChange={(e) => setJvm(e.target.value)} onBlur={() => jvm !== settings.jvmArgs && saveSettings({ jvmArgs: jvm.trim() })} />
           </section>
+          {/* A detail, unless it changes how games start. */}
+          {(advanced || settings.gameArgs) && (
+            <section>
+              <h2><label htmlFor="set-game">Game arguments</label></h2>
+              <input id="set-game" className="field mono fine" spellCheck={false} placeholder="Options for Minecraft itself, such as --fullscreen" value={game}
+                onChange={(e) => setGame(e.target.value)} onBlur={() => game !== settings.gameArgs && saveSettings({ gameArgs: game.trim() })} />
+            </section>
+          )}
           <section>
             <h2><label htmlFor="set-size">Game window</label></h2>
             <WindowSizeSelect id="set-size" value={settings.window} onChange={(window) => saveSettings({ window })} />
@@ -216,7 +225,7 @@ function RuntimeRow({ runtime: r, users, onRemoved }: { runtime: Runtime; users:
         <th scope="row">
           {advanced ? (
             <button type="button" className="opener" aria-expanded={open} aria-controls={shown ? details : undefined}>
-              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
+              <Chevron />
               Java {r.major}
             </button>
           ) : `Java ${r.major}`}

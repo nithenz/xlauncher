@@ -338,6 +338,16 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .shots button { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r2); }
 .shots img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--raise); }
 .shots span { display: block; padding: 8px 10px; font-size: 13px; color: var(--mid); }
+/* Sits on top of the log and shares its border. */
+.command { flex: none; margin: 0 24px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r2) var(--r2) 0 0; background: var(--panel); }
+.command > div { display: flex; align-items: center; padding: 6px 8px 6px 16px; }
+.command .opener { flex: 1; height: 32px; font-size: 13px; color: var(--mid); }
+.command .opener:hover { color: var(--fg); }
+.command code { display: block; max-height: 30vh; padding: 0 16px 12px; overflow-y: auto; font-size: 13px; line-height: 22px; color: var(--mid); white-space: pre-wrap; word-break: break-all; }
+/* What doesn't fit on a line goes on further in, so it doesn't look like the next parameter. */
+.command code > span { display: block; padding-left: 4ch; text-indent: -4ch; }
+.command var { font-style: normal; color: var(--acc); }
+.command + .log { border-top-left-radius: 0; border-top-right-radius: 0; }
 .log { flex: 1; min-height: 0; margin: 0 24px 24px; padding: 14px 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); font: 13px/23px var(--mono); }
 .log div { display: grid; grid-template-columns: 78px 62px minmax(420px, 1fr); padding: 0 16px; color: var(--mid); content-visibility: auto; contain-intrinsic-height: auto 23px; }
 .log div span:not(:last-child) { color: var(--dim); }
@@ -524,8 +534,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .status ~ .toasts { bottom: 50px; }
 .toast { display: flex; align-items: flex-start; gap: 12px; padding: 14px 8px 14px 16px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--glass); backdrop-filter: blur(22px) saturate(1.5); animation: rise .25s ease-out; overflow-wrap: anywhere; }
 .toast.failed { border-color: color-mix(in srgb, var(--red) 55%, transparent); box-shadow: inset 3px 0 0 var(--red); }
-.toast button { flex: none; padding: 0 8px; color: var(--mid); }
-.toast button:hover { color: var(--fg); }
+.toast .link { display: block; margin: 4px 0 -4px; padding: 4px 0; font-weight: 500; color: var(--acc); }
+/* Black and white has no color to tell a link by. */
+.toast .link:hover, :root[data-accent='mono'] .toast .link { text-decoration: underline; text-underline-offset: 3px; }
+.toast .close { flex: none; padding: 0 8px; color: var(--mid); }
+.toast .close:hover { color: var(--fg); }
 
 /* Small windows */
 @media (max-width: 1120px) {

@@ -29,7 +29,10 @@ export interface Instance {
   /** 'auto', or the id of a runtime from the runtimes list. */
   java: string;
   window: WindowSize;
+  /** For Java. Goes before the main class. */
   jvmArgs: string;
+  /** For Minecraft. Goes after the main class. */
+  gameArgs: string;
   created: number;
   lastPlayed?: number;
   /** When it was last picked in the window, played or not. */
@@ -52,7 +55,7 @@ export interface NewInstance {
 }
 
 export type InstancePatch = Partial<
-  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs'>
+  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs' | 'gameArgs'>
 >;
 
 export interface Settings {
@@ -71,6 +74,7 @@ export interface Settings {
   statusBar: boolean;
   ram: number;
   jvmArgs: string;
+  gameArgs: string;
   window: WindowSize;
   checkFiles: boolean;
   tray: boolean;
@@ -158,6 +162,9 @@ export interface LaunchStep {
   value: string;
 }
 
+/** A piece of a command: plain text, or something shown by a short name. Without a path, the name is all there is to know. */
+export type CommandPart = string | { name: string; path?: string };
+
 export interface Session {
   instanceId: string;
   phase: 'launching' | 'running' | 'ended';
@@ -166,6 +173,8 @@ export interface Session {
   step: LaunchStep['id'] | '';
   steps: LaunchStep[];
   startedAt?: number;
+  /** The full command that starts the game, a line for each parameter, with the sign-in token left out. Set once it is known. */
+  command?: CommandPart[][];
   /** Set once the game has closed or a launch has failed. */
   exitCode?: number | null;
   error?: string;
@@ -312,6 +321,8 @@ export interface Api {
   /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
   importPack(path?: string): Promise<Instance | null>;
   exportPack(id: string): Promise<string | null>;
+  /** Shows an exported modpack in its folder. Takes a path that exportPack returned since the app started. */
+  showExport(path: string): Promise<void>;
 
   launch(id: string, target?: { world?: string; server?: string }): Promise<void>;
   stop(id: string): Promise<void>;
@@ -355,7 +366,7 @@ export const API_METHODS: (keyof Api)[] = [
   'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
   'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
   'instancePaths', 'showInstancePath',
-  'importPack', 'exportPack', 'launch', 'stop', 'log',
+  'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',
