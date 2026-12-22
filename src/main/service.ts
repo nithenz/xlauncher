@@ -417,6 +417,11 @@ export class Service {
       this.emit('gameDir', { path: paths.root, label: this.label(paths.root) });
     },
 
+    openGameDir: async () => {
+      const problem = await shell.openPath(paths.root);
+      if (problem) throw new Error(problem);
+    },
+
     versions: versionList,
     versionInfo: async (mc): Promise<VersionInfo> => {
       const version = await versionJson(mc);

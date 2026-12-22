@@ -368,6 +368,7 @@ export interface Api {
   snapshot(): Promise<Snapshot>;
   setSettings(patch: Partial<Settings>): Promise<void>;
   chooseGameDir(): Promise<void>;
+  openGameDir(): Promise<void>;
 
   versions(): Promise<McVersion[]>;
   versionInfo(mc: string): Promise<VersionInfo>;
@@ -439,7 +440,7 @@ export interface Api {
 }
 
 export const API_METHODS: (keyof Api)[] = [
-  'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
+  'snapshot', 'setSettings', 'chooseGameDir', 'openGameDir', 'versions', 'versionInfo',
   'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
   'instancePaths', 'showInstancePath',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',

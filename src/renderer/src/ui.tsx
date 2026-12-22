@@ -18,10 +18,21 @@ export const worldColor = (scene: Picture) => ({ '--world': scene === 'blank' ? 
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
-const SHOW_FILE: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Show in Finder', win32: 'Show in File Explorer' };
+/** The app that shows files, where every computer has the same one. */
+const FILES_APP: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Finder', win32: 'File Explorer' };
+const useFilesApp = () => useStore((s) => FILES_APP[s.platform]);
 
 /** What showing a file in its folder is called, by the name of the app that opens. */
-export const useShowFile = () => useStore((s) => SHOW_FILE[s.platform] ?? 'Show in folder');
+export const useShowFile = () => {
+  const app = useFilesApp();
+  return app ? `Show in ${app}` : 'Show in folder';
+};
+
+/** The same for opening a folder. */
+export const useOpenFolder = () => {
+  const app = useFilesApp();
+  return app ? `Open in ${app}` : 'Open folder';
+};
 
 /** Whether to show paths and technical details. */
 export const useAdvanced = () => useStore((s) => s.settings.mode !== 'default');

@@ -492,6 +492,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .swatch i { width: 60%; height: 10px; }
 .pair { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .pair:has(> .switch) { min-height: 38px; }
+.pair > .actions { flex: none; }
 .accents { display: flex; gap: 8px; }
 .accents button { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line2); border-radius: var(--r2); }
 .accents [aria-pressed='true'] { border-color: var(--fg); }
