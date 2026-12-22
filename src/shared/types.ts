@@ -71,7 +71,9 @@ export interface Settings {
   compact: boolean;
   view: 'world' | 'grid';
   /** What the library orders the instances by. */
-  sort: 'played' | 'created' | 'opened';
+  sort: 'played' | 'created' | 'opened' | 'version';
+  /** What the library divides the instances by. */
+  group: 'played' | 'loader' | 'version' | 'none';
   /** The Minecraft versions that are also at the top of the list of versions. */
   starredVersions: string[];
   /** Whether the narrow bar along the bottom of the window is shown. */

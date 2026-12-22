@@ -43,6 +43,7 @@ const DEFAULTS: Settings = {
   compact: false,
   view: 'world',
   sort: 'played',
+  group: 'played',
   starredVersions: [],
   statusBar: false,
   ram: 4,

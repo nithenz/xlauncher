@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
 import { compareVersions, releaseEra } from '@shared/versions';
@@ -23,6 +23,7 @@ export function NewInstance() {
   const starred = useStore((s) => s.settings.starredVersions);
   const [scene, setScene] = useState<Scene>('cherry');
   const [name, setName] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
   const [versions, setVersions] = useState<McVersion[]>();
   const [problem, setProblem] = useState('');
   const [mc, setMc] = useState('');
@@ -42,6 +43,12 @@ export function NewInstance() {
     );
   };
   useEffect(load, []);
+
+  // Typing replaces the suggested name. The search gives the focus back when it closes, which an autoFocus would come before.
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
 
   useEscape(() => {
     if (!busy) goBack();
@@ -98,7 +105,11 @@ export function NewInstance() {
         </header>
         <div className="stack">
           <label htmlFor="ni-name">Name</label>
-          <input id="ni-name" className="name-input" value={title} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+          <input
+            id="ni-name" ref={field} className="name-input" value={title} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off"
+            // Enter may still be held down from opening this page, which should not create the instance.
+            onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+          />
         </div>
         <div className="stack">
           <span className="label">Minecraft version</span>

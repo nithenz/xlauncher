@@ -50,6 +50,8 @@
   .instances > header { height: 48px; }
   .instances h2 { font-size: 13px; }
   .instances > footer { height: 56px; }
+  .scroll:has(> .group) { scroll-padding-top: 28px; }
+  .group > h3 { height: 28px; font-size: 12px; }
   .row { height: 50px; }
   .row b { font-size: 14px; }
   .row .mono { font-size: 11px; }
@@ -80,6 +82,7 @@
   .banner .facts dt { font-size: 12px; }
   .bar { min-height: 52px; }
   .bar h2 { font-size: 17px; }
+  .bar > .btn { height: 30px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .tile > :first-child { max-width: 176px; }
   .tile b { font-size: 15px; }
