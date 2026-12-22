@@ -154,6 +154,9 @@ export interface LaunchStep {
   value: string;
 }
 
+/** A piece of a command: plain text, or something shown by a short name. Without a path, the name is all there is to know. */
+export type CommandPart = string | { name: string; path?: string };
+
 export interface Session {
   instanceId: string;
   phase: 'launching' | 'running' | 'ended';
@@ -162,6 +165,8 @@ export interface Session {
   step: LaunchStep['id'] | '';
   steps: LaunchStep[];
   startedAt?: number;
+  /** The full command that starts the game, a line for each parameter, with the sign-in token left out. Set once it is known. */
+  command?: CommandPart[][];
   /** Set once the game has closed or a launch has failed. */
   exitCode?: number | null;
   error?: string;
