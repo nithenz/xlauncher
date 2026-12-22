@@ -14,6 +14,12 @@ export type Route =
 export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
+/** A link in a toast. */
+export interface ToastAction {
+  label: string;
+  run: () => Promise<void>;
+}
+
 interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   ready: boolean;
   sessions: Record<string, Session>;
@@ -24,7 +30,7 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   selected: string;
   palette: boolean;
   aboutOpen: boolean;
-  toasts: { id: number; text: string; bad: boolean }[];
+  toasts: { id: number; text: string; bad: boolean; action?: ToastAction }[];
 }
 
 export const useStore = create<State>(() => ({
@@ -53,10 +59,10 @@ export const useStore = create<State>(() => ({
 const { setState: set, getState: get } = useStore;
 
 let toastId = 0;
-export function toast(text: string, bad = false) {
+export function toast(text: string, bad = false, action?: ToastAction) {
   if (get().toasts.some((t) => t.text === text)) return;
   const id = ++toastId;
-  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad, action }] }));
   setTimeout(() => dismiss(id), 8000);
 }
 export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));

@@ -306,6 +306,8 @@ export interface Api {
   /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
   importPack(path?: string): Promise<Instance | null>;
   exportPack(id: string): Promise<string | null>;
+  /** Shows an exported modpack in its folder. Takes a path that exportPack returned since the app started. */
+  showExport(path: string): Promise<void>;
 
   launch(id: string, target?: { world?: string; server?: string }): Promise<void>;
   stop(id: string): Promise<void>;
@@ -349,7 +351,7 @@ export const API_METHODS: (keyof Api)[] = [
   'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
   'createInstance', 'updateInstance', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
   'instancePaths', 'showInstancePath',
-  'importPack', 'exportPack', 'launch', 'stop', 'log',
+  'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',

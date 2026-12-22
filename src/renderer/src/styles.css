@@ -522,8 +522,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .status ~ .toasts { bottom: 50px; }
 .toast { display: flex; align-items: flex-start; gap: 12px; padding: 14px 8px 14px 16px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--glass); backdrop-filter: blur(22px) saturate(1.5); animation: rise .25s ease-out; overflow-wrap: anywhere; }
 .toast.failed { border-color: color-mix(in srgb, var(--red) 55%, transparent); box-shadow: inset 3px 0 0 var(--red); }
-.toast button { flex: none; padding: 0 8px; color: var(--mid); }
-.toast button:hover { color: var(--fg); }
+.toast .link { display: block; margin: 4px 0 -4px; padding: 4px 0; font-weight: 500; color: var(--acc); }
+/* Black and white has no color to tell a link by. */
+.toast .link:hover, :root[data-accent='mono'] .toast .link { text-decoration: underline; text-underline-offset: 3px; }
+.toast .close { flex: none; padding: 0 8px; color: var(--mid); }
+.toast .close:hover { color: var(--fg); }
 
 /* Small windows */
 @media (max-width: 1120px) {
