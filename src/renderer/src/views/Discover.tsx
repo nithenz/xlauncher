@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { Loader, Project, ProjectType, SearchQuery } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { message, xl } from '../api';
+import { cache, installedIn, nextOffset, searchPages, type Search } from '../cache';
 import type { Choice } from '../filter';
 import { titleSize, versionLine } from '../format';
 import { Select } from '../select';
@@ -29,46 +31,30 @@ const SORTS: Choice<Sort>[] = [
   { value: 'updated', label: 'Recently updated' },
 ];
 
-type Query = Omit<SearchQuery, 'offset'>;
-
 /** Searches as the person types and adds pages on request. */
-function useSearch(query: Query) {
-  const key = JSON.stringify(query);
-  const [state, setState] = useState<{ key: string; hits: Project[]; total: number }>();
-  const [problem, setProblem] = useState('');
-  const [round, setRound] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const latest = useRef('');
-  latest.current = key;
-
-  const load = async (offset: number) => {
-    setLoading(true);
-    setProblem('');
-    try {
-      const { hits, total } = await xl.search({ ...query, offset });
-      if (latest.current !== key) return;
-      setState((old) => {
-        const before = offset && old ? old.hits : [];
-        const seen = new Set(before.map((h) => h.id));
-        return { key, total, hits: [...before, ...hits.filter((h) => !seen.has(h.id))] };
-      });
-    } catch (error) {
-      if (latest.current === key) setProblem(message(error));
-    } finally {
-      if (latest.current === key) setLoading(false);
-    }
-  };
+function useSearch(search: Search) {
+  // While someone is typing, only what they stop at is looked up.
+  const [settled, setSettled] = useState(search);
   useEffect(() => {
-    const timer = setTimeout(() => void load(0), query.text ? 250 : 0);
+    const timer = setTimeout(() => setSettled(search), search.text ? 250 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, round]);
+  }, [JSON.stringify(search)]);
+
+  const { data, error, isPending, isPlaceholderData, isFetchingNextPage, fetchNextPage, refetch } =
+    useInfiniteQuery(searchPages(search.text ? settled : search));
+  // A project can move to the next page between two requests, so it may be there twice.
+  const hits = data && [...new Map(data.pages.flatMap((page) => page.hits).map((h) => [h.id, h])).values()];
+  const searching = isPending || isPlaceholderData;
 
   return {
-    hits: state?.hits, total: state?.total ?? 0, loading, problem,
+    hits, loading: searching || isFetchingNextPage,
+    left: !!data && nextOffset(data.pages) !== undefined,
+    /** Results that are already there stay when fetching newer ones fails. */
+    problem: error && !data ? message(error) : '',
     /** Nothing to show yet, so placeholders take the place of the results. */
-    waiting: loading && !state?.hits.length,
-    more: () => void load(state?.hits.length ?? 0), again: () => setRound(round + 1),
+    waiting: searching && !hits?.length,
+    more: () => void attempt(fetchNextPage({ throwOnError: true })), again: () => void refetch(),
   };
 }
 
@@ -122,7 +108,7 @@ const packLine = (p: Project) => [p.mc, p.loaders.map((l) => LOADER_NAMES[l as L
 function Packs() {
   const [text, setText] = useState('');
   const [loader, setLoader] = useState('all');
-  const { hits, total, loading, waiting, problem, more, again } = useSearch({
+  const { hits, left, loading, waiting, problem, more, again } = useSearch({
     type: 'modpack', text, categories: [], loader: loader === 'all' ? undefined : (loader as Loader), sort: text ? 'relevance' : 'follows',
   });
   // The pack shown big is the first one that came up, and it stays while searching.
@@ -192,7 +178,7 @@ function Packs() {
                   </article>
                 ))}
               </div>
-              <Tail empty="No modpack matches that. Clear the search or pick another loader." {...{ hits, total, loading, more }} />
+              <Tail empty="No modpack matches that. Clear the search or pick another loader." {...{ hits, left, loading, more }} />
             </>
           )}
         </div>
@@ -210,12 +196,12 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
   const [text, setText] = useState('');
   const [categories, setCategories] = useState<string[]>([]);
   const [sort, setSort] = useState<Sort>('relevance');
-  const { hits, total, loading, waiting, problem, more, again } = useSearch({ type, text, categories, sort, loader: instance?.loader, mc: instance?.mc });
-  const [have, setHave] = useState<string[]>([]);
-  const refresh = () => {
-    if (instance) void xl.installedProjects(instance.id).then(setHave, () => {});
-  };
-  useEffect(refresh, [instance?.id]);
+  const { hits, left, loading, waiting, problem, more, again } = useSearch({
+    type, text, categories, sort, loader: type === 'mod' ? instance?.loader : undefined, mc: instance?.mc,
+  });
+  const installed = installedIn(instance?.id);
+  const { data: have = [] } = useQuery(installed);
+  const refresh = () => void cache.invalidateQueries({ queryKey: installed.queryKey });
   const label = TYPES.find((t) => t.value === type)!.label.toLowerCase();
 
   return (
@@ -279,7 +265,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
                   <InstallButton project={p} instanceId={instance?.id} have={have.includes(p.id)} onDone={refresh} />
                 </article>
               ))}
-              <Tail empty={`No ${label} match that.`} {...{ hits, total, loading, more }} />
+              <Tail empty={`No ${label} match that.`} {...{ hits, left, loading, more }} />
             </>
           )}
         </div>
@@ -295,8 +281,8 @@ const Problem = ({ text, again }: { text: string; again: () => void }) => (
   </div>
 );
 
-function Tail({ hits, total, loading, more, empty }: { hits?: Project[]; total: number; loading: boolean; more: () => void; empty: string }) {
+function Tail({ hits, left, loading, more, empty }: { hits?: Project[]; left: boolean; loading: boolean; more: () => void; empty: string }) {
   if (hits && !hits.length && !loading) return <p className="note" style={{ padding: 24 }}>{empty}</p>;
-  if (!hits || hits.length >= total) return null;
+  if (!left) return null;
   return <div className="more"><button type="button" className="btn" disabled={loading} onClick={more}>{loading ? 'Loading' : 'Show more'}</button></div>;
 }
