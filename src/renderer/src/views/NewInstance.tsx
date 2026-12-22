@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
 import { message, xl } from '../api';
-import { attempt, importPack, showWorld, useStore } from '../store';
-import { Chunk, Memory, Segmented, worldColor } from '../ui';
+import { attempt, goBack, importPack, showWorld, useStore } from '../store';
+import { Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
 const NAMES: Record<Scene, string> = {
@@ -37,6 +37,10 @@ export function NewInstance() {
     );
   };
   useEffect(load, []);
+
+  useEscape(() => {
+    if (!busy) goBack();
+  });
 
   useEffect(() => {
     if (!mc) return;
@@ -81,7 +85,10 @@ export function NewInstance() {
         e.preventDefault();
         if (mc && !busy) void create();
       }}>
-        <h1>New instance</h1>
+        <header className="between">
+          <h1>New instance</h1>
+          <button type="button" className="btn small" disabled={busy} onClick={goBack}>Cancel <Key of="Esc" alone /></button>
+        </header>
         <div className="stack">
           <label htmlFor="ni-name">Name</label>
           <input id="ni-name" className="name-input" value={title} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" />

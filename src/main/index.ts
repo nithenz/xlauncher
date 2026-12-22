@@ -138,10 +138,11 @@ function buildMenu() {
         label: 'Go',
         submenu: [
           go('Library', 'library', 'CmdOrCtrl+1'), go('Discover', 'discover', 'CmdOrCtrl+2'), go('All Instances', 'grid', 'CmdOrCtrl+G'),
+          { type: 'separator' }, go('Previous Tab', 'previous-tab', 'CmdOrCtrl+Alt+Left'), go('Next Tab', 'next-tab', 'CmdOrCtrl+Alt+Right'),
           { type: 'separator' }, go('Search…', 'palette', 'CmdOrCtrl+K'),
         ],
       },
-      { label: 'Game', submenu: [go('Play', 'play', 'CmdOrCtrl+Return'), go('Stop', 'stop', 'CmdOrCtrl+.')] },
+      { label: 'Game', submenu: [go('Play', 'play'), go('Stop', 'stop', 'CmdOrCtrl+.')] },
       {
         label: 'View',
         submenu: [

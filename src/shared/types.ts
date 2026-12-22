@@ -275,7 +275,7 @@ export interface Events {
 }
 
 export type Command =
-  | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
+  | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
 
 export interface Api {
   snapshot(): Promise<Snapshot>;
