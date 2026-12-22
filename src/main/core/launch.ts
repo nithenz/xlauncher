@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { Instance, LaunchStep, WindowSize } from '@shared/types';
 import { exists, joinInside, readJson } from './files';
 import { ensureFiles, type RemoteFile } from './http';
-import { planRuntime, targetFor } from './java';
+import { planRuntime, planStandIn, targetFor } from './java';
 import { installedForge, installFabric, installForge, pickLoaderVersion } from './loaders';
 import {
   assetIndex, assetObject, planAssets, planLibraries, resolveVersion,
@@ -33,6 +33,8 @@ export interface Prepared {
   target: Target;
   java: string;
   javaMajor: number;
+  /** Whether that Java stands in for Mojang's, which couldn't be downloaded. */
+  javaStandIn?: boolean;
   loaderVersion?: string;
   classpath: string[];
   nativesDir: string;
@@ -85,7 +87,7 @@ export async function prepare(
   if (forge) id = forge;
   let version = id === mc ? base : await resolveVersion(id);
 
-  const runtime = await planRuntime(version, target, instance.java, signal);
+  let runtime = await planRuntime(version, target, instance.java, signal);
   const index = await assetIndex(version, signal);
   const client = version.downloads?.client;
   if (!client) throw new Error(`Mojang offers no client for Minecraft ${mc}.`);
@@ -121,7 +123,15 @@ export async function prepare(
   await run('client', 'Getting the client jar', clientFiles, 'ok');
   await run('libraries', 'Getting libraries', libraries.files);
   await run('assets', 'Getting assets', assets);
-  await run('runtime', runtime.files.length ? `Getting ${javaName}` : `Checking ${javaName}`, runtime.files, javaName);
+  try {
+    await run('runtime', runtime.files.length ? `Getting ${javaName}` : `Checking ${javaName}`, runtime.files, javaName);
+  } catch (error) {
+    signal.throwIfAborted();
+    const standIn = await planStandIn(version, target);
+    if (!standIn) throw error;
+    runtime = standIn;
+    values.runtime = javaName;
+  }
   const java = await runtime.finish();
 
   if ((loader === 'forge' || loader === 'neoforge') && !forge) {
@@ -145,7 +155,7 @@ export async function prepare(
   signal.throwIfAborted();
   tell(`Starting ${javaName}`, 'runtime', 0, true);
   return {
-    version, target, java, javaMajor: runtime.major, loaderVersion, nativesDir, assetsDir,
+    version, target, java, javaMajor: runtime.major, javaStandIn: runtime.standIn, loaderVersion, nativesDir, assetsDir,
     classpath: [...libraries.classpath, paths.versionJar(id)],
   };
 }

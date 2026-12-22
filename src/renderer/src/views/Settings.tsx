@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
-import type { Instance, Runtime, Settings as SettingsType } from '@shared/types';
+import { JAVA_RECHECK, type Instance, type Runtime, type Settings as SettingsType } from '@shared/types';
 import { xl } from '../api';
 import { sceneColor } from '../chunk';
 import { bytes } from '../format';
@@ -18,13 +18,50 @@ const ACCENTS: [SettingsType['accent'], string, string, string][] = [
   ['orange', 'Orange', '#ff8a3d', '#b84a00'], ['blue', 'Blue', '#6aa5ff', '#0b57d0'],
 ];
 
+/** The Java runtimes. The advanced view also looks through the computer for more, now and then while this page can be seen. */
+function useRuntimes(advanced: boolean) {
+  const [runtimes, setRuntimes] = useState<Runtime[]>();
+  const [detecting, setDetecting] = useState(false);
+  const show = (list?: Runtime[]) => list && setRuntimes(list);
+  const reload = () => void attempt(xl.runtimes()).then(show);
+  useEffect(reload, []);
+  useEffect(() => {
+    if (!advanced) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let open = true;
+    const look = async () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      show(await attempt(xl.findRuntimes()));
+      clearTimeout(timer);
+      if (open) timer = setTimeout(look, JAVA_RECHECK);
+    };
+    void look();
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      open = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [advanced]);
+  const detect = async () => {
+    setDetecting(true);
+    const list = await attempt(xl.findRuntimes(true));
+    setDetecting(false);
+    if (!list) return;
+    const more = list.filter((r) => r.found && !runtimes?.some((x) => x.id === r.id)).length;
+    toast(more ? `Found ${more} more Java ${more === 1 ? 'runtime' : 'runtimes'}.` : 'No other Java found.');
+    show(list);
+  };
+  return [runtimes, reload, detecting, detect] as const;
+}
+
 export function Settings() {
   const { settings, accounts, instances, gameDirLabel, platform, version } = useStore();
   const [signingIn, setSigningIn] = useState(false);
-  const [runtimes, setRuntimes] = useState<Runtime[]>();
+  const advanced = useAdvanced();
+  const [runtimes, reload, detecting, detect] = useRuntimes(advanced);
   const [jvm, setJvm] = useState(settings.jvmArgs);
-  const reload = () => void attempt(xl.runtimes()).then((r) => r && setRuntimes(r));
-  useEffect(reload, []);
   const light = document.documentElement.dataset.theme === 'light';
   const bar = platform === 'darwin' ? 'menu bar' : 'tray';
 
@@ -32,6 +69,8 @@ export function Settings() {
     const newest = runtimes?.find((x) => x.managed && x.major === r.major)?.id === r.id;
     return instances.filter((i) => i.java === r.id || (i.java === 'auto' && newest && i.javaMajor === r.major));
   };
+  // What else is on this computer is a detail, unless an instance runs on it.
+  const shown = runtimes?.filter((r) => !r.found || advanced || users(r).length);
   const toggles: [keyof SettingsType, string][] = [
     ['checkFiles', 'Check game files before launch'], ['tray', `Keep XLauncher in the ${bar}`], ['openConsole', 'Open the console'],
     ['pauseDownloads', 'Pause downloads while playing'], ['hideWhilePlaying', 'Hide this window while playing'],
@@ -110,23 +149,28 @@ export function Settings() {
           <section>
             <div className="pair">
               <h2>Java runtimes</h2>
-              <button type="button" className="btn" onClick={() => void attempt(xl.addRuntime()).then((r) => {
-                if (!r) return;
-                toast(`Java ${r.major} (${r.build}) is ready to use.`);
-                reload();
-              })}>Add runtime</button>
+              <div className="actions">
+                {advanced && <button type="button" className="btn" title="Look for Java on this computer" disabled={detecting} onClick={() => void detect()}>{detecting ? 'Looking' : 'Auto-detect'}</button>}
+                <button type="button" className="btn" onClick={() => void attempt(xl.addRuntime()).then((r) => {
+                  if (!r) return;
+                  toast(`Java ${r.major} (${r.build}) is ready to use.`);
+                  reload();
+                })}>Add runtime</button>
+              </div>
             </div>
-            {runtimes?.length ? (
-              <table className="table">
-                <thead><tr>
-                  <th scope="col" style={{ width: '18%' }}>Runtime</th><th scope="col" style={{ width: '24%' }}>Build</th><th scope="col">Installed by</th>
-                  <th scope="col" style={{ width: '20%' }}>Used by</th><th scope="col" style={{ width: 80 }}><span className="sr">Remove</span></th>
-                </tr></thead>
-                <tbody>
-                  {runtimes.map((r) => <RuntimeRow key={r.id} runtime={r} users={users(r)} onRemoved={reload} />)}
-                </tbody>
-              </table>
-            ) : runtimes && <p className="mid">None yet. The right one is downloaded when you first play a version.</p>}
+            {shown?.length ? (
+              <div className={shown.length > 8 ? 'scroll eight' : undefined}>
+                <table className="table">
+                  <thead><tr>
+                    <th scope="col" style={{ width: '18%' }}>Runtime</th><th scope="col" style={{ width: '24%' }}>Build</th><th scope="col">Installed by</th>
+                    <th scope="col" style={{ width: '20%' }}>Used by</th><th scope="col" style={{ width: 80 }}><span className="sr">Remove</span></th>
+                  </tr></thead>
+                  <tbody>
+                    {shown.map((r) => <RuntimeRow key={r.id} runtime={r} users={users(r)} onRemoved={reload} />)}
+                  </tbody>
+                </table>
+              </div>
+            ) : shown && <p className="mid">None yet. The right one is downloaded when you first play a version.</p>}
           </section>
           <section><Memory id="set-ram" label="Memory for new instances" heading value={settings.ram} onChange={(ram) => saveSettings({ ram })} /></section>
           <section>
@@ -178,13 +222,15 @@ function RuntimeRow({ runtime: r, users, onRemoved }: { runtime: Runtime; users:
           ) : `Java ${r.major}`}
         </th>
         <td className="mono clip" title={r.build}>{r.build}</td>
-        <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
+        <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : r.found ? 'Externally' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
         <td>{users.length === 1 ? '1 instance' : `${users.length} instances`}</td>
         <td className="end">
-          <button type="button" className="quiet tiny danger" aria-label={`Remove Java ${r.major}`} onClick={(e) => {
-            e.stopPropagation();
-            void attempt(xl.removeRuntime(r.id)).then(onRemoved);
-          }}>Remove</button>
+          {!r.found && (
+            <button type="button" className="quiet tiny danger" aria-label={`Remove Java ${r.major}`} onClick={(e) => {
+              e.stopPropagation();
+              void attempt(xl.removeRuntime(r.id)).then(onRemoved);
+            }}>Remove</button>
+          )}
         </td>
       </tr>
       {shown && <tr id={details} className="details"><td colSpan={5}><RuntimeFacts runtime={r} users={users} /></td></tr>}

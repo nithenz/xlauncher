@@ -3,7 +3,7 @@
 A Minecraft launcher for macOS, Windows and Linux, built with Electron 45, React and TypeScript.
 
 - Every Minecraft version, with Fabric, Forge and NeoForge
-- The right Java for each version, downloaded from Mojang when it is needed
+- The right Java for each version, downloaded from Mojang when it is needed. If that fails, a matching one already on the computer is used
 - Modpacks, mods, resource packs and shaders from Modrinth, with dependencies and updates
 - `.mrpack` import and export, world backups, screenshots and a live game console
 - Opens a world or server directly (Minecraft 1.20 and newer)

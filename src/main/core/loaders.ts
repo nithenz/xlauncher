@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Instance, Loader } from '@shared/types';
 import { exists, joinInside, readJson, writeJson } from './files';
 import { ensureFiles, fetchCached, fetchJson } from './http';
+import { javaEnv } from './java';
 import { mavenPath, saveVersionJson, type VersionJson } from './meta';
 import { paths } from './paths';
 import { compareVersions } from './platform';
@@ -171,6 +172,7 @@ async function runInstaller(jar: string, java: string, signal?: AbortSignal, onL
   await new Promise<void>((resolve, reject) => {
     const child = spawn(java, ['-Djava.awt.headless=true', '-jar', jar, '--installClient', paths.root], {
       cwd: work,
+      env: javaEnv(),
       signal,
       windowsHide: true,
     });
