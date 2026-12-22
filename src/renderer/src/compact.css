@@ -36,7 +36,7 @@
 
   /* Window. The main process knows the title bar's height too. */
   .titlebar { height: 44px; }
-  .home { width: 30px; height: 30px; margin: 0 -6px; }
+  .home { margin: 0 -12.5px; }
   .home .glyph { width: 18px; height: 18px; }
   .titlebar nav { height: 44px; }
   .search { width: 280px; height: 30px; font-size: 12px; }

@@ -3,7 +3,7 @@ import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
 import { message, xl } from '../api';
 import { attempt, goBack, importPack, showWorld, useStore } from '../store';
-import { Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
+import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
 const NAMES: Record<Scene, string> = {
@@ -123,7 +123,7 @@ export function NewInstance() {
         </div>
         <Memory id="ni-ram" label="Memory" value={memory} onChange={setMemory} />
         <footer>
-          <button type="submit" className="btn pri" disabled={!mc || busy}>Create instance</button>
+          <button type="submit" className="btn pri" disabled={!mc || busy}>Create instance<ArrowIcon size={20} /></button>
           <button type="button" className="btn" onClick={() => void importPack()}>Import a modpack</button>
         </footer>
       </form>

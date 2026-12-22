@@ -183,8 +183,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .titlebar > :is(.home, nav, .search, .who) { -webkit-app-region: no-drag; }
 .mac .titlebar { padding-left: 100px; }
 .app:not(.mac) .titlebar { padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 12px); }
-/* The highlight reaches past the logo without moving it. */
-.home { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: 0 -8px; border-radius: var(--r2); transition: background-color .15s; }
+/* A square as high as the bar. The margins keep the logo and the tabs where they would be without it. */
+.home { flex: none; align-self: stretch; display: grid; place-items: center; aspect-ratio: 1; margin: 0 -15.5px; transition: background-color .15s; }
+.home:focus-visible { outline-offset: -6px; }
+/* Without the Mac's window buttons before it, it starts at the edge of the window. */
+.app:not(.mac) .home { margin-left: -20px; }
 .titlebar nav { display: flex; gap: 4px; height: 52px; }
 .titlebar nav button { padding: 0 12px; font-weight: 500; color: var(--mid); }
 .titlebar nav button:hover { color: var(--fg); }
@@ -214,6 +217,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .instances { flex: none; width: 300px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .instances > header { flex: none; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 12px 0 20px; }
 .instances h2 { font-size: 14px; font-weight: 500; }
+.instances header .quiet { gap: 4px; }
 .instances > footer { flex: none; display: flex; align-items: center; height: 64px; padding: 0 20px; border-top: 1px solid var(--line); }
 .instances footer .seg { flex: 1; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; height: 60px; padding: 0 20px; color: var(--mid); transition: background-color .15s, color .15s; }
@@ -364,7 +368,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .name-input:focus { border-bottom-color: var(--focus); }
 .new-form footer { display: flex; gap: 8px; margin-top: auto; }
 .new-form footer .btn { height: 60px; padding: 0 20px; font-size: 15px; }
-.new-form footer .pri { flex: 1; justify-content: flex-start; font-size: 19px; letter-spacing: -.02em; }
+.new-form footer .pri { flex: 1; justify-content: space-between; font-size: 19px; letter-spacing: -.02em; }
 
 /* Discover */
 .featured { position: relative; flex: 0 0 46%; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-right: 1px solid var(--line); background: radial-gradient(circle at 50% 58%, var(--glow), transparent 66%); }

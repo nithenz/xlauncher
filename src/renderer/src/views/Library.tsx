@@ -6,7 +6,7 @@ import { clock, dayTime, javaLabel, titleSize, versionLine } from '../format';
 import {
   dismissSession, go, installing, phaseOf, play, saveSettings, selectedInstance, showWorld, stop, useStore,
 } from '../store';
-import { ArrowIcon, Chunk, PlayButton, PlayIcon, Segmented, worldColor } from '../ui';
+import { ArrowIcon, Chunk, PlayButton, PlayIcon, PlusIcon, Segmented, worldColor } from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -32,7 +32,7 @@ const Empty = () => (
       <h1>Start your first world</h1>
       <p>An instance is its own copy of Minecraft, with its own version, mods and worlds. Make as many as you like.</p>
       <div className="actions">
-        <button type="button" className="btn pri big" onClick={() => go({ page: 'new' })}>New instance</button>
+        <button type="button" className="btn pri big" onClick={() => go({ page: 'new' })}>New instance<PlusIcon size={18} /></button>
         <button type="button" className="btn big" onClick={() => go({ page: 'discover' })}>Browse modpacks</button>
       </div>
     </div>
@@ -106,7 +106,7 @@ function World({ instance }: { instance: Instance }) {
       <aside className="instances" aria-label="Instances">
         <header>
           <h2>Instances <span className="mono dim">{instances.length}</span></h2>
-          <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New +</button>
+          <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
           {instances.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}
