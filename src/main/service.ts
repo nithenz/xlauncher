@@ -230,6 +230,7 @@ export class Service {
         launcherVersion: app.getVersion(),
       });
       if (prepared.javaStandIn) note(`Couldn't download Java ${prepared.javaMajor}, so this uses the one in ${prepared.java}`);
+      if (prepared.colorsMixedUp) note("Couldn't download LegacyFix, so red and blue are mixed up this time");
       const ignored = java.meddlers();
       if (ignored.length) note(`Leaving out ${ignored.join(' and ')}, which this computer sets for every Java`);
       // Typed arguments can replace the memory and the name.

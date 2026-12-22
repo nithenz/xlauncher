@@ -122,4 +122,10 @@ The game folder mirrors `.minecraft` (`versions`, `libraries`, `assets`), so For
 - The Quilt loader
 - Minecraft on ARM Linux, because Mojang publishes no native libraries for it
 
+## Old versions on Apple silicon
+
+Minecraft before 1.6 shows red and blue mixed up on Macs with an Apple chip. For those versions the launcher adds [LegacyFix](https://github.com/betacraftuk/legacyfix) by BetaCraft (GPL-3.0) to the game. It is downloaded from their releases on the first start. If that fails, the game still starts, with the wrong colors.
+
+LegacyFix can do more than that. Its handling of web requests, its changes to autosave and controllers, and its clean-up of the game folder are turned off (`src/main/core/legacyfix.ts`). To turn off the color fix as well, add `-Dlf.deawt.disable` to the instance's JVM arguments.
+
 Not affiliated with Mojang or Microsoft.

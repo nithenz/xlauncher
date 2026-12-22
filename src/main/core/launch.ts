@@ -4,6 +4,7 @@ import type { CommandPart, Instance, LaunchStep, WindowSize } from '@shared/type
 import { exists, joinInside, readJson } from './files';
 import { ensureFiles, type RemoteFile } from './http';
 import { planRuntime, planStandIn, targetFor } from './java';
+import { legacyFix, legacyFixOptions, swapsColors } from './legacyfix';
 import { installedForge, installFabric, installForge, pickLoaderVersion } from './loaders';
 import {
   assetIndex, assetObject, planAssets, planLibraries, resolveVersion,
@@ -39,6 +40,10 @@ export interface Prepared {
   classpath: string[];
   nativesDir: string;
   assetsDir: string;
+  /** The jar that puts the colors right, for a version that mixes them up on this computer. */
+  colorFix?: string;
+  /** Whether that jar is needed but couldn't be downloaded. */
+  colorsMixedUp?: boolean;
 }
 
 export interface Progress {
@@ -123,6 +128,10 @@ export async function prepare(
   await run('client', 'Getting the client jar', clientFiles, 'ok');
   await run('libraries', 'Getting libraries', libraries.files);
   await run('assets', 'Getting assets', assets);
+  const colorFix = swapsColors(base) ? legacyFix() : undefined;
+  // The game can be played without it, so this never stops a launch.
+  const colorsFixed = !!colorFix && (await ensureFiles([colorFix], { signal, verify }).then(() => true, () => false));
+  signal.throwIfAborted();
   try {
     await run('runtime', runtime.files.length ? `Getting ${javaName}` : `Checking ${javaName}`, runtime.files, javaName);
   } catch (error) {
@@ -156,6 +165,8 @@ export async function prepare(
   tell(`Starting ${javaName}`, 'runtime', 0, true);
   return {
     version, target, java, javaMajor: runtime.major, javaStandIn: runtime.standIn, loaderVersion, nativesDir, assetsDir,
+    colorFix: colorsFixed ? colorFix.path : undefined,
+    colorsMixedUp: !!colorFix && !colorsFixed,
     classpath: [...libraries.classpath, paths.versionJar(id)],
   };
 }
@@ -338,6 +349,7 @@ export function buildArguments(input: LaunchInput): string[] {
     ? flatten(version.arguments.jvm)
     : ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'];
   if (target.os === 'osx') jvm.unshift('-Xdock:name=Minecraft');
+  if (prepared.colorFix) jvm.unshift(...legacyFixOptions(prepared.colorFix));
   if (version.logging?.client) {
     jvm.push(version.logging.client.argument.replace('${path}', () => logConfig(version.logging!.client!.file.id)));
   }
