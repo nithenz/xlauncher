@@ -11,6 +11,9 @@
   --invfg: #000;
   --acc: var(--inv);
   --on: var(--invfg);
+  --red: #ff7a75;
+  --amber: #ffb84d;
+  --green: #62d08a;
   --glass: rgba(12, 12, 12, 0.62);
   --veil: rgba(0, 0, 0, 0.5);
   --r: 0px;
@@ -30,6 +33,9 @@
   --dim: #666;
   --inv: #0a0a0a;
   --invfg: #fff;
+  --red: #c2261d;
+  --amber: #8f5600;
+  --green: #1a7a37;
   --glass: rgba(255, 255, 255, 0.66);
   --veil: rgba(255, 255, 255, 0.55);
   color-scheme: light;
@@ -66,6 +72,9 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .mono { font-family: var(--mono); font-weight: 400; letter-spacing: 0; }
 .mid { color: var(--mid); }
 .dim { color: var(--dim); }
+.bad { color: var(--red); }
+.warn { color: var(--amber); }
+.good { color: var(--green); }
 .grow { flex: 1; min-width: 0; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -103,6 +112,8 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .seg button { flex: 1 0 auto; height: 38px; padding: 0 14px; color: var(--mid); font-weight: 500; text-align: center; transition: background-color .15s, color .15s; }
 .seg button:hover:not(:disabled, [aria-pressed='true']) { background: var(--raise); color: var(--fg); }
 .seg button[aria-pressed='true'] { background: var(--inv); color: var(--invfg); }
+.seg button > .mono { margin-left: 8px; font-size: 12px; }
+.seg button[aria-pressed='true'] > .mono { color: inherit; }
 .seg button:disabled { color: var(--dim); text-decoration: line-through; cursor: not-allowed; }
 .seg button:focus-visible { outline-offset: -4px; }
 .seg button[aria-pressed='true']:focus-visible { outline-color: var(--invfg); }
@@ -269,13 +280,16 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .shots button { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r2); }
 .shots img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--raise); }
 .shots span { display: block; padding: 8px 10px; font-size: 13px; color: var(--mid); }
-.log { flex: 1; min-height: 0; margin: 0 24px 24px; padding: 14px 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); font: 13px/1.75 var(--mono); }
+.log { flex: 1; min-height: 0; margin: 0 24px 24px; padding: 14px 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); font: 13px/23px var(--mono); }
 .log div { display: grid; grid-template-columns: 78px 62px minmax(420px, 1fr); padding: 0 16px; color: var(--mid); content-visibility: auto; contain-intrinsic-height: auto 23px; }
 .log div span:not(:last-child) { color: var(--dim); }
 .log div span:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
-.log .WARN, .log .ERROR { background: var(--raise); color: var(--fg); }
-.log :is(.WARN, .ERROR) span:nth-child(2) { color: var(--fg); }
-.log .ERROR { box-shadow: inset 2px 0 0 var(--fg); }
+.log .WARN { --tone: var(--amber); }
+.log .ERROR { --tone: var(--red); }
+.log :is(.WARN, .ERROR) { background: color-mix(in srgb, var(--tone) 9%, transparent); box-shadow: inset 2px 0 0 var(--tone); color: var(--tone); }
+.log :is(.WARN, .ERROR) span:nth-child(2) { color: var(--tone); font-weight: 600; }
+/* Where it happened matters less than what happened. */
+.log .trace { color: color-mix(in srgb, var(--tone, var(--mid)) 35%, var(--mid)); word-break: break-all; }
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; padding: 28px 24px; }
 .options > div { display: flex; flex-direction: column; gap: 28px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }

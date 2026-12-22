@@ -51,6 +51,9 @@ export interface Option<T extends string> {
   value: T;
   label: string;
   disabled?: boolean;
+  /** Shown after the label when there is something to count. */
+  count?: number;
+  tone?: 'warn' | 'bad';
 }
 
 export function Segmented<T extends string>(props: {
@@ -64,7 +67,7 @@ export function Segmented<T extends string>(props: {
     <div role="group" aria-label={props.label} className={`seg ${props.className ?? ''}`}>
       {props.options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === props.value} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
-          {o.label}
+          {o.label}{!!o.count && <span className={`mono ${o.tone ?? ''}`}>{o.count}</span>}
         </button>
       ))}
     </div>

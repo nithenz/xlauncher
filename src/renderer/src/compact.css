@@ -91,7 +91,7 @@
   .world p { font-size: 14px; }
   .shots { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); }
   .shots span { font-size: 12px; }
-  .log { font-size: 12px; }
+  .log { font-size: 12px; line-height: 21px; }
   .log div { grid-template-columns: 72px 58px minmax(420px, 1fr); contain-intrinsic-height: auto 21px; }
   .stack > label, .stack > .label { font-size: 14px; }
   .between > .mono { font-size: 17px; }

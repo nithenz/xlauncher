@@ -223,6 +223,8 @@ const Shots = ({ id, shots }: { id: string; shots?: Screenshot[] }) => (
 );
 
 type Level = 'All' | 'Warnings' | 'Errors';
+/** The lines under an exception that say where it came from. */
+const TRACE = /^\s*(at |\.\.\. \d+ more)/;
 
 function Console({ id }: { id: string }) {
   const [lines, setLines] = useState<LogLine[]>();
@@ -254,6 +256,11 @@ function Console({ id }: { id: string }) {
     () => (lines ?? []).filter((l) => level === 'All' || l.level === 'ERROR' || (level === 'Warnings' && l.level === 'WARN')),
     [lines, level],
   );
+  // A message and the stack trace under it count once.
+  const count = useMemo(() => {
+    const starts = (lines ?? []).filter((l, i, all) => l.time || l.text.startsWith('[') || (!TRACE.test(l.text) && all[i - 1]?.level !== l.level));
+    return { WARN: starts.filter((l) => l.level === 'WARN').length, ERROR: starts.filter((l) => l.level === 'ERROR').length };
+  }, [lines]);
   useEffect(() => {
     if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [shown]);
@@ -268,8 +275,10 @@ function Console({ id }: { id: string }) {
   return (
     <main className="column">
       <div className="tools">
-        <Segmented label="Log level" value={level} onChange={setLevel} options={(['All', 'Warnings', 'Errors'] as Level[]).map((v) => ({ value: v, label: v }))} />
-        <p className="grow mid clip" style={{ paddingLeft: 8 }} title={status}>{status}</p>
+        <Segmented label="Log level" value={level} onChange={setLevel} options={[
+          { value: 'All', label: 'All' }, { value: 'Warnings', label: 'Warnings', count: count.WARN, tone: 'warn' }, { value: 'Errors', label: 'Errors', count: count.ERROR, tone: 'bad' },
+        ]} />
+        <p className={`grow clip ${session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}`} style={{ paddingLeft: 8 }} title={status}>{status}</p>
         <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
         <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
       </div>
@@ -279,7 +288,7 @@ function Console({ id }: { id: string }) {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}>
         {shown.map((l, i) => (
-          <div key={i} className={l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
+          <div key={i} className={TRACE.test(l.text) ? `${l.level} trace` : l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
         ))}
         {lines && !shown.length && (
           <div><span /><span /><span>{level === 'All' ? 'Nothing yet. The log starts when you press Play.' : `No ${level.toLowerCase()} in this session.`}</span></div>
