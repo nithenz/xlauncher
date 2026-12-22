@@ -61,7 +61,8 @@ export async function fetchJson<T>(
           ...init,
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
-        if (!response.ok) throw new HttpError(response.status, url);
+        // 204 is an answer without anything in it, and asking again won't change that.
+        if (!response.ok || response.status === 204) throw new HttpError(response.status, url);
         return (await response.json()) as T;
       },
       tries,
@@ -73,15 +74,15 @@ export async function fetchJson<T>(
   }
 }
 
-/** Fetches a list and keeps a copy on disk, which is used when the network is not there. */
-export async function fetchCached<T>(name: string, url: string, maxAgeMs = 10 * 60_000): Promise<T> {
+/** Fetches a list and keeps a copy on disk, which is used when the network is not there. The patience is for when there is no copy yet. */
+export async function fetchCached<T>(name: string, url: string, maxAgeMs = 10 * 60_000, patience: { tries?: number; timeout?: number } = {}): Promise<T> {
   const file = join(paths.cache, `${name}.json`);
   const age = await stat(file).then((s) => Date.now() - s.mtimeMs, () => Infinity);
   const cached = age < Infinity ? await readJson<T>(file) : undefined;
   if (cached && age < maxAgeMs) return cached;
   try {
     // With a copy at hand there is no point in waiting long for a newer one.
-    const fresh = await fetchJson<T>(url, cached ? { tries: 1, timeout: 4000 } : {});
+    const fresh = await fetchJson<T>(url, cached ? { tries: 1, timeout: 4000 } : patience);
     await writeJson(file, fresh);
     return fresh;
   } catch (error) {

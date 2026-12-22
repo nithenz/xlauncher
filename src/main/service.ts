@@ -22,6 +22,7 @@ import { versionJson, versionList } from './core/meta';
 import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
+import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
 import { drawFace } from './face';
 import { BUILD_FILE, fingerprint } from './fingerprint';
 
@@ -524,6 +525,14 @@ export class Service {
       return { ...list, quickPlay };
     },
     backupWorld: (id, world) => store.backupWorld(store.getInstance(id).id, world),
+    worldDetails: (id, world) => worldDetails(store.getInstance(id).id, world),
+    worldSize: (id, world) => worldSize(store.getInstance(id).id, world),
+    worldChunks: (id, world) => worldChunks(store.getInstance(id).id, world),
+    showWorld: async (id, world) => {
+      const problem = await shell.openPath(worldFolder(store.getInstance(id).id, world));
+      if (problem) throw new Error(problem);
+    },
+    playerNames: (id, world, ids) => playerNames(store.getInstance(id).id, world, ids),
     screenshots: (id) => store.listScreenshots(store.getInstance(id).id),
     openScreenshot: async (id, file) => {
       const problem = await shell.openPath(join(store.gameDir(store.getInstance(id).id), 'screenshots', plainName(file)));

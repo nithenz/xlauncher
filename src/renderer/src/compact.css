@@ -98,6 +98,7 @@
   .note { font-size: 14px; }
   .world { min-height: 88px; }
   .world h2 { font-size: 24px; }
+  .world .opener { height: 28px; }
   .world p { font-size: 14px; }
   .shots { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); }
   .shots span { font-size: 12px; }

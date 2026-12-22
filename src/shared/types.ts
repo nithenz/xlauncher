@@ -128,6 +128,71 @@ export interface WorldList {
   quickPlay: boolean;
 }
 
+export interface WorldSpot {
+  x: number;
+  y: number;
+  z: number;
+  /** Such as "minecraft:the_nether". */
+  dimension: string;
+}
+
+export interface WorldMod {
+  id: string;
+  /** Only known when the loader wrote it down. */
+  version?: string;
+}
+
+/** Someone who has been in a world. */
+export interface WorldVisitor {
+  /** The UUID, or the name in worlds from before 1.7.6. */
+  id: string;
+  /** Only when this computer knows it. */
+  name?: string;
+  /** Seconds. */
+  played?: number;
+}
+
+/** The person whose own world it is. */
+export interface WorldPlayer {
+  position?: WorldSpot;
+  level?: number;
+  /** Seconds. */
+  played?: number;
+  deaths?: number;
+}
+
+export interface DimensionChunks {
+  /** Such as "minecraft:the_nether", or the folder's name when it has no other. */
+  dimension: string;
+  count: number;
+}
+
+/** What a save says about itself. What it doesn't say is left out. */
+export interface WorldDetails {
+  path: string;
+  /** Whether its level.dat could be read. */
+  readable: boolean;
+  /** Text, because it can have more digits than a number holds. */
+  seed?: string;
+  /** The Minecraft version that saved it last. */
+  version?: string;
+  difficulty?: string;
+  /** Whether the difficulty is locked. */
+  locked: boolean;
+  cheats?: boolean;
+  /** Seconds it has been open for. */
+  age?: number;
+  spawn?: WorldSpot;
+  /** Every kind of game that has saved it, such as "vanilla" and "fabric". */
+  brands: string[];
+  mods: WorldMod[];
+  /** Datapacks that are on. Fabric can list mods here too. */
+  packs: string[];
+  player?: WorldPlayer;
+  /** Who played the longest comes first. */
+  players: WorldVisitor[];
+}
+
 export type ContentKind = 'mod' | 'resourcepack' | 'shader';
 
 export interface ContentItem {
@@ -334,6 +399,13 @@ export interface Api {
 
   worlds(id: string): Promise<WorldList>;
   backupWorld(id: string, world: string): Promise<string>;
+  worldDetails(id: string, world: string): Promise<WorldDetails>;
+  worldSize(id: string, world: string): Promise<number>;
+  /** The chunks saved in each dimension, the most first. Counts the half-made ones at the edges too. */
+  worldChunks(id: string, world: string): Promise<DimensionChunks[]>;
+  showWorld(id: string, world: string): Promise<void>;
+  /** Finds the names that belong to the UUIDs of players in a world. The ones nobody knows are left out. */
+  playerNames(id: string, world: string, ids: string[]): Promise<Record<string, string>>;
   screenshots(id: string): Promise<Screenshot[]>;
   openScreenshot(id: string, file: string): Promise<void>;
 
@@ -371,7 +443,7 @@ export const API_METHODS: (keyof Api)[] = [
   'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
   'instancePaths', 'showInstancePath',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
-  'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
+  'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
