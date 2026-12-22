@@ -89,6 +89,8 @@ export class Service {
   private readonly jobs = new Map<string, Job>();
   private readonly logs = new Map<string, LogLine[]>();
   private readonly pendingLog = new Map<string, LogLine[]>();
+  /** Where modpacks were exported to. Only these can be shown, not any path the window asks for. */
+  private readonly exported = new Set<string>();
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
@@ -479,7 +481,12 @@ export class Service {
       const { filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
       if (!filePath) return null;
       await exportPack(instance, filePath);
+      this.exported.add(filePath);
       return filePath;
+    },
+    showExport: async (path) => {
+      if (!this.exported.has(path) || !(await exists(path))) throw new Error("That file isn't there any more.");
+      shell.showItemInFolder(path);
     },
 
     launch: (id, target) => this.run(id, { world: target?.world && plainName(target.world), server: target?.server }),

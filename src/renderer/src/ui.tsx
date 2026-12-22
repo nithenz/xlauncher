@@ -18,6 +18,11 @@ export const worldColor = (scene: Scene) => ({ '--world': sceneColor(scene) }) a
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
+const SHOW_FILE: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Show in Finder', win32: 'Show in File Explorer' };
+
+/** What showing a file in its folder is called, by the name of the app that opens. */
+export const useShowFile = () => useStore((s) => SHOW_FILE[s.platform] ?? 'Show in folder');
+
 /** Whether to show paths and technical details. */
 export const useAdvanced = () => useStore((s) => s.settings.mode !== 'default');
 
