@@ -1,0 +1,314 @@
+/** Everything that crosses the bridge between the main process and the window. */
+
+export type Loader = 'vanilla' | 'fabric' | 'forge' | 'neoforge';
+export const LOADERS: Loader[] = ['vanilla', 'fabric', 'forge', 'neoforge'];
+export const LOADER_NAMES: Record<Loader, string> = {
+  vanilla: 'Vanilla',
+  fabric: 'Fabric',
+  forge: 'Forge',
+  neoforge: 'NeoForge',
+};
+
+export const SCENES = [
+  'cherry', 'meadow', 'snow', 'mesa', 'sky', 'ocean', 'desert',
+  'nether', 'end', 'retro', 'mush', 'city', 'geode', 'jungle',
+] as const;
+export type Scene = (typeof SCENES)[number];
+
+export type WindowSize = 'default' | 'fullscreen' | `${number}x${number}`;
+
+export interface Instance {
+  id: string;
+  name: string;
+  scene: Scene;
+  mc: string;
+  loader: Loader;
+  /** Empty until the first launch picks the recommended build. */
+  loaderVersion?: string;
+  ram: number;
+  /** 'auto', or the id of a runtime from the runtimes list. */
+  java: string;
+  window: WindowSize;
+  jvmArgs: string;
+  created: number;
+  lastPlayed?: number;
+  lastWorld?: string;
+  /** Seconds. */
+  playtime: number;
+  /** Major version, known once the version's metadata has been read. */
+  javaMajor?: number;
+  pack?: { projectId: string; versionId: string; title: string };
+}
+
+export interface NewInstance {
+  name: string;
+  scene: Scene;
+  mc: string;
+  loader: Loader;
+  loaderVersion?: string;
+  ram: number;
+}
+
+export type InstancePatch = Partial<
+  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs'>
+>;
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark';
+  accent: 'mono' | 'lime' | 'orange' | 'blue';
+  corners: 'squared' | 'rounded';
+  view: 'world' | 'grid';
+  /** Whether the narrow bar along the bottom of the window is shown. */
+  statusBar: boolean;
+  ram: number;
+  jvmArgs: string;
+  window: WindowSize;
+  checkFiles: boolean;
+  tray: boolean;
+  openConsole: boolean;
+  pauseDownloads: boolean;
+  hideWhilePlaying: boolean;
+  onboarded: boolean;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  /** Data URL of the 8 x 8 face, when the skin could be read. */
+  face?: string;
+  active: boolean;
+}
+
+export type DeviceCode = { code: string; url: string; expiresAt: number };
+export type SignInEvent =
+  | { state: 'waiting' }
+  | { state: 'done'; name: string }
+  | { state: 'failed'; message: string };
+
+export interface McVersion {
+  id: string;
+  type: 'release' | 'snapshot' | 'old_beta' | 'old_alpha';
+  released: string;
+}
+
+export interface VersionInfo {
+  javaMajor: number;
+  javaInstalled: boolean;
+  loaders: Record<Loader, boolean>;
+  /** Set when a loader list could not be fetched, so "no" is not certain. */
+  loadersUnknown: boolean;
+}
+
+export interface World {
+  /** Folder name for a world, address for a server. */
+  id: string;
+  name: string;
+  kind: 'Survival' | 'Creative' | 'Adventure' | 'Spectator' | 'Hardcore' | 'Server';
+  lastPlayed?: number;
+  lastBackup?: number;
+}
+
+export interface WorldList {
+  worlds: World[];
+  servers: World[];
+  /** Whether this version can open a world directly. */
+  quickPlay: boolean;
+}
+
+export type ContentKind = 'mod' | 'resourcepack' | 'shader';
+
+export interface ContentItem {
+  /** File name on disk without the .disabled suffix. */
+  file: string;
+  kind: ContentKind;
+  name: string;
+  about: string;
+  version: string;
+  enabled: boolean;
+  source: 'Modrinth' | 'Local file';
+  projectId?: string;
+  update?: { versionId: string; version: string };
+}
+
+export interface Screenshot {
+  file: string;
+  taken: number;
+  url: string;
+}
+
+export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+export interface LogLine {
+  time: string;
+  level: LogLevel;
+  text: string;
+}
+
+export interface LaunchStep {
+  id: 'client' | 'libraries' | 'assets' | 'runtime' | 'loader';
+  label: string;
+  value: string;
+}
+
+export interface Session {
+  instanceId: string;
+  phase: 'launching' | 'running' | 'ended';
+  title: string;
+  pct: number;
+  step: LaunchStep['id'] | '';
+  steps: LaunchStep[];
+  startedAt?: number;
+  /** Set once the game has closed or a launch has failed. */
+  exitCode?: number | null;
+  error?: string;
+  demo?: boolean;
+}
+
+export interface Runtime {
+  id: string;
+  major: number;
+  build: string;
+  managed: boolean;
+  arch: string;
+  path: string;
+}
+
+export type ProjectType = 'modpack' | 'mod' | 'resourcepack' | 'shader';
+
+export interface SearchQuery {
+  type: ProjectType;
+  text: string;
+  categories: string[];
+  loader?: Loader;
+  mc?: string;
+  sort: 'relevance' | 'downloads' | 'follows' | 'newest' | 'updated';
+  offset: number;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  type: ProjectType;
+  title: string;
+  about: string;
+  author: string;
+  icon?: string;
+  downloads: number;
+  categories: string[];
+  loaders: string[];
+  mc?: string;
+  scene: Scene;
+}
+
+export interface SearchResult {
+  hits: Project[];
+  total: number;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  /** The Modrinth project being installed, when there is one. */
+  projectId?: string;
+  instanceId?: string;
+  pct: number;
+  state: 'running' | 'paused' | 'done' | 'failed';
+  error?: string;
+}
+
+export interface Snapshot {
+  instances: Instance[];
+  settings: Settings;
+  accounts: Account[];
+  sessions: Session[];
+  jobs: Job[];
+  signInReady: boolean;
+  gameDir: string;
+  gameDirLabel: string;
+  platform: NodeJS.Platform;
+  arch: string;
+  totalMemory: number;
+  /** The version as shown in the app, with the commit when it isn't a tagged release. */
+  version: string;
+  /** Label and value pairs for the About window: whatever helps to look into a problem. */
+  about: [label: string, value: string][];
+}
+
+export interface Events {
+  instances: Instance[];
+  settings: Settings;
+  accounts: Account[];
+  session: Session;
+  job: Job;
+  log: { instanceId: string; lines: LogLine[] };
+  signIn: SignInEvent;
+  command: Command;
+  gameDir: { path: string; label: string };
+}
+
+export type Command =
+  | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
+
+export interface Api {
+  snapshot(): Promise<Snapshot>;
+  setSettings(patch: Partial<Settings>): Promise<void>;
+  chooseGameDir(): Promise<void>;
+
+  versions(): Promise<McVersion[]>;
+  versionInfo(mc: string): Promise<VersionInfo>;
+
+  createInstance(input: NewInstance): Promise<Instance>;
+  updateInstance(id: string, patch: InstancePatch): Promise<void>;
+  duplicateInstance(id: string): Promise<Instance>;
+  /** Asks first. Resolves to whether the instance was deleted. */
+  deleteInstance(id: string): Promise<boolean>;
+  instanceSize(id: string): Promise<number>;
+  openFolder(id: string, sub?: 'root' | 'mods' | 'saves' | 'screenshots' | 'logs'): Promise<void>;
+
+  /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
+  importPack(path?: string): Promise<Instance | null>;
+  exportPack(id: string): Promise<string | null>;
+
+  launch(id: string, target?: { world?: string; server?: string }): Promise<void>;
+  stop(id: string): Promise<void>;
+  log(id: string): Promise<LogLine[]>;
+
+  worlds(id: string): Promise<WorldList>;
+  backupWorld(id: string, world: string): Promise<string>;
+  screenshots(id: string): Promise<Screenshot[]>;
+  openScreenshot(id: string, file: string): Promise<void>;
+
+  content(id: string, kind: ContentKind): Promise<ContentItem[]>;
+  checkUpdates(id: string, kind: ContentKind): Promise<ContentItem[]>;
+  toggleContent(id: string, kind: ContentKind, file: string, on: boolean): Promise<void>;
+  updateContent(id: string, kind: ContentKind, files: string[]): Promise<void>;
+  removeContent(id: string, kind: ContentKind, file: string): Promise<boolean>;
+  addLocalContent(id: string, kind: ContentKind): Promise<number>;
+
+  search(query: SearchQuery): Promise<SearchResult>;
+  installProject(project: Project, instanceId?: string): Promise<void>;
+  /** Project ids already present in an instance. */
+  installedProjects(id: string): Promise<string[]>;
+
+  runtimes(): Promise<Runtime[]>;
+  addRuntime(): Promise<Runtime | null>;
+  removeRuntime(id: string): Promise<void>;
+
+  startSignIn(): Promise<DeviceCode>;
+  cancelSignIn(): Promise<void>;
+  switchAccount(id: string): Promise<void>;
+  signOut(id: string): Promise<void>;
+
+  copyText(text: string): Promise<void>;
+  openExternal(url: string): Promise<void>;
+}
+
+export const API_METHODS: (keyof Api)[] = [
+  'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
+  'createInstance', 'updateInstance', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
+  'importPack', 'exportPack', 'launch', 'stop', 'log',
+  'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
+  'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
+  'search', 'installProject', 'installedProjects',
+  'runtimes', 'addRuntime', 'removeRuntime',
+  'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
+];

@@ -1,0 +1,50 @@
+{
+  "name": "xlauncher",
+  "productName": "XLauncher",
+  "version": "0.1.0-alpha.2",
+  "description": "A cross-platform Minecraft launcher",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "predev": "install-electron",
+    "dev": "electron-vite dev --watch",
+    "dev:remote": "node scripts/remote.mjs",
+    "predev:native": "install-electron",
+    "dev:native": "node scripts/native.mjs",
+    "prestart": "install-electron",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run typecheck && electron-vite build",
+    "preversion": "npm run typecheck && npm test",
+    "release:alpha": "npm version prerelease --preid alpha -m \"Release %s\"",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:linux": "npm run build && electron-builder --linux"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "yauzl": "^3.4.0",
+    "zustand": "^5.1.1"
+  }
+}

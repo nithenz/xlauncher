@@ -1,0 +1,46 @@
+appId: app.xlauncher.desktop
+productName: XLauncher
+copyright: MIT License
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+electronLanguages: [en, en-US]
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+fileAssociations:
+  - ext: mrpack
+    name: Modrinth modpack
+    role: Viewer
+
+mac:
+  category: public.app-category.games
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    # macOS asks on behalf of the launcher when a voice chat mod wants the microphone.
+    NSMicrophoneUsageDescription: Voice chat mods in Minecraft use the microphone.
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+
+linux:
+  category: Game
+  synopsis: A Minecraft launcher
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: tar.gz
+      arch: [x64, arm64]

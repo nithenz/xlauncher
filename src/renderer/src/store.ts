@@ -1,0 +1,176 @@
+import { create } from 'zustand';
+import type { Command, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
+import { message, xl } from './api';
+
+export type Tab = 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options';
+export type Route =
+  | { page: 'library' }
+  | { page: 'instance'; id: string; tab: Tab }
+  | { page: 'discover'; target?: string }
+  | { page: 'settings' }
+  | { page: 'new' };
+
+interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
+  ready: boolean;
+  sessions: Record<string, Session>;
+  jobs: Record<string, Job>;
+  route: Route;
+  selected: string;
+  palette: boolean;
+  aboutOpen: boolean;
+  toasts: { id: number; text: string }[];
+}
+
+export const useStore = create<State>(() => ({
+  ready: false,
+  instances: [],
+  settings: {} as Settings,
+  accounts: [],
+  sessions: {},
+  jobs: {},
+  signInReady: false,
+  gameDir: '',
+  gameDirLabel: '',
+  platform: 'darwin',
+  arch: 'arm64',
+  totalMemory: 8,
+  version: '',
+  about: [],
+  route: { page: 'library' },
+  selected: '',
+  palette: false,
+  aboutOpen: false,
+  toasts: [],
+}));
+
+const { setState: set, getState: get } = useStore;
+
+let toastId = 0;
+export function toast(text: string) {
+  if (get().toasts.some((t) => t.text === text)) return;
+  const id = ++toastId;
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text }] }));
+  setTimeout(() => dismiss(id), 8000);
+}
+export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+
+/** Runs something that may fail and shows the reason when it does. */
+export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise<T | undefined> {
+  try {
+    return await (typeof work === 'function' ? work() : work);
+  } catch (error) {
+    toast(message(error));
+    return undefined;
+  }
+}
+
+export const go = (route: Route) => set({ route, palette: false });
+export const openPalette = (palette: boolean) => set({ palette });
+export const openAbout = (aboutOpen: boolean) => set({ aboutOpen, palette: false });
+export const saveSettings = (patch: Partial<Settings>) => {
+  set((s) => ({ settings: { ...s.settings, ...patch } }));
+  void attempt(xl.setSettings(patch));
+};
+export function showWorld(id = get().selected) {
+  set({ selected: id, route: { page: 'library' }, palette: false });
+  if (get().settings.view !== 'world') saveSettings({ view: 'world' });
+}
+export function showGrid() {
+  go({ page: 'library' });
+  saveSettings({ view: 'grid' });
+}
+
+export const selectedInstance = (s: State): Instance | undefined =>
+  s.instances.find((i) => i.id === s.selected) ?? s.instances[0];
+
+export const installing = (jobs: Record<string, Job>, instanceId: string) =>
+  Object.values(jobs).find((j) => j.instanceId === instanceId && (j.state === 'running' || j.state === 'paused'));
+
+export const phaseOf = (session: Session | undefined) => (session && session.phase !== 'ended' ? session.phase : 'idle');
+
+export function play(id: string, target?: { world?: string; server?: string }) {
+  if (phaseOf(get().sessions[id]) !== 'idle' || installing(get().jobs, id)) return;
+  if (get().route.page !== 'instance') showWorld(id);
+  void attempt(xl.launch(id, target));
+}
+export const stop = (id: string) => void attempt(xl.stop(id));
+
+export function dismissSession(id: string) {
+  set((s) => {
+    const { [id]: _gone, ...sessions } = s.sessions;
+    return { sessions };
+  });
+}
+
+export async function importPack(path?: string) {
+  const instance = await attempt(xl.importPack(path));
+  if (instance) toast(`${instance.name} is ready to play.`);
+}
+
+function current(): string {
+  const { route } = get();
+  return route.page === 'instance' ? route.id : (selectedInstance(get())?.id ?? '');
+}
+
+function command(name: Command) {
+  if (name === 'about') return openAbout(true);
+  if (!get().settings.onboarded) return;
+  set({ aboutOpen: false });
+  switch (name) {
+    case 'library': return go({ page: 'library' });
+    case 'world': return showWorld();
+    case 'grid': return showGrid();
+    case 'discover': return go({ page: 'discover' });
+    case 'settings': return go({ page: 'settings' });
+    case 'new-instance': return go({ page: 'new' });
+    case 'palette': return openPalette(!get().palette);
+    case 'play': return current() ? play(current()) : undefined;
+    case 'stop': return current() ? stop(current()) : undefined;
+  }
+}
+
+const logListeners = new Set<(id: string, lines: LogLine[]) => void>();
+export function onLog(listener: (id: string, lines: LogLine[]) => void) {
+  logListeners.add(listener);
+  return () => void logListeners.delete(listener);
+}
+
+export async function start() {
+  xl.on((name, payload) => {
+    switch (name) {
+      case 'instances': return set({ instances: payload as Instance[] });
+      case 'settings': return set({ settings: payload as Settings });
+      case 'accounts': return set({ accounts: payload as Snapshot['accounts'] });
+      case 'gameDir': {
+        const { path, label } = payload as { path: string; label: string };
+        return set({ gameDir: path, gameDirLabel: label });
+      }
+      case 'session': {
+        const session = payload as Session;
+        const before = get().sessions[session.instanceId]?.phase;
+        set((s) => ({ sessions: { ...s.sessions, [session.instanceId]: session } }));
+        if (session.phase === 'running' && before !== 'running' && get().settings.openConsole) {
+          go({ page: 'instance', id: session.instanceId, tab: 'Console' });
+        }
+        return;
+      }
+      case 'job': {
+        const job = payload as Job;
+        if (job.state === 'failed' && job.error) toast(`${job.title}: ${job.error}`);
+        return set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
+      }
+      case 'log': {
+        const { instanceId, lines } = payload as { instanceId: string; lines: LogLine[] };
+        return logListeners.forEach((listener) => listener(instanceId, lines));
+      }
+      case 'command': return command(payload as Command);
+    }
+  });
+  const { sessions, jobs, ...rest } = await xl.snapshot();
+  set({
+    ...rest,
+    sessions: Object.fromEntries(sessions.map((s) => [s.instanceId, s])),
+    jobs: Object.fromEntries(jobs.map((j) => [j.id, j])),
+    ready: true,
+  });
+}
