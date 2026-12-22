@@ -358,6 +358,9 @@ export interface Events {
   gameDir: { path: string; label: string };
 }
 
+/** What a copy of an instance is called. A long name is cut, so the copy never ends up with the same one. */
+export const copyName = (name: string) => `${name.slice(0, 55).trimEnd()} copy`;
+
 export type Command =
   | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
 
@@ -373,7 +376,8 @@ export interface Api {
   updateInstance(id: string, patch: InstancePatch): Promise<void>;
   /** Remembers that the instance was opened just now. */
   markOpened(id: string): Promise<void>;
-  duplicateInstance(id: string): Promise<Instance>;
+  /** Makes a copy under the name from copyName. Its worlds only come along when asked for. */
+  duplicateInstance(id: string, worlds: boolean): Promise<Instance>;
   /** Asks first. Resolves to whether the instance was deleted. */
   deleteInstance(id: string): Promise<boolean>;
   instanceSize(id: string): Promise<number>;

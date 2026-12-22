@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Account, Instance, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
 import { chunkUrl, sceneColor, type Picture } from './chunk';
-import { attempt, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
+import { attempt, closeDialog, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
 
 export const Chunk = ({ scene, className }: { scene: Picture; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
@@ -44,13 +44,35 @@ export function useEscape(run: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.aboutOpen) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.dialog) return;
       leaveField();
       run();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+}
+
+/** A dialog on top of the page. It keeps the focus inside, closes on Escape or a click next to it, and gives the focus back. */
+export function Modal({ title, className, first, children }: {
+  /** The id of its heading. */
+  title: string;
+  className: string;
+  /** What has the focus at the start, if not the first button in it. */
+  first?: RefObject<HTMLElement | null>;
+  children: (close: () => void) => ReactNode;
+}) {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    box.current?.showModal();
+    first?.current?.focus();
+  }, [first]);
+  const close = () => box.current?.close();
+  return (
+    <dialog ref={box} className={`modal ${className}`} aria-labelledby={title} onClose={closeDialog} onClick={(e) => e.target === e.currentTarget && close()}>
+      <div>{children(close)}</div>
+    </dialog>
+  );
 }
 
 /** A path with its last part standing out, a button to copy it and one to get there. The short form shows only the last part, and still copies all of it. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Instance, Runtime } from '@shared/types';
 import { xl } from '../api';
-import { go, openAbout, selectedInstance, showInstance, useStore } from '../store';
+import { go, openDialog, selectedInstance, showInstance, useStore } from '../store';
 
 interface Activity {
   id: string;
@@ -62,7 +62,7 @@ export function StatusBar() {
 
   return (
     <footer className="status">
-      <button type="button" title="About XLauncher" onClick={() => openAbout(true)}>XLauncher {version}</button>
+      <button type="button" title="About XLauncher" onClick={() => openDialog('about')}>XLauncher {version}</button>
       {/* How the instance runs, set apart from the launcher itself. */}
       <span className="playing-as">
         <button type="button" onClick={() => go({ page: 'settings' })}>{account ? `Signed in as ${account.name}` : 'Demo mode'}</button>

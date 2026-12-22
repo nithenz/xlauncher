@@ -163,8 +163,11 @@
   .code { font-size: clamp(26px, 3vw, 40px); }
   .waiting { font-size: 12px; }
 
+  /* Dialogs */
+  .modal { width: 360px; }
+  .fork h1 { font-size: 20px; }
+
   /* About */
-  .about { width: 360px; }
   .about img { width: 96px; height: 96px; }
   .about h1 { font-size: 28px; }
   .about .facts { max-width: none; font-size: 12px; }

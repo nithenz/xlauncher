@@ -3,7 +3,7 @@ import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, Log
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
-import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
+import { attempt, go, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
 import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
 import { LogFind } from './LogFind';
@@ -517,6 +517,7 @@ function Options({ instance }: { instance: Instance }) {
   const [game, setGame] = useState(instance.gameArgs);
   const save = (patch: Parameters<typeof xl.updateInstance>[1]) => void attempt(xl.updateInstance(id, patch));
   const showFile = useShowFile();
+  const forking = useStore((s) => s.forking);
   const exportPack = async () => {
     const path = await attempt(xl.exportPack(id));
     if (path) toast(`Exported to ${path}`, false, { label: showFile, run: () => xl.showExport(path) });
@@ -566,7 +567,7 @@ function Options({ instance }: { instance: Instance }) {
           <div className="ruled">
             <p className="grow">{size === undefined ? 'Measuring its size.' : `Takes ${bytes(size)} on disk, not counting files shared between instances.`}</p>
             <div className="actions">
-              <button type="button" className="btn" onClick={() => void attempt(xl.duplicateInstance(id)).then((copy) => copy && go({ page: 'instance', id: copy.id, tab: 'Options' }))}>Fork</button>
+              <button type="button" className="btn" disabled={!!forking} onClick={() => openDialog({ fork: id })}>{forking === id ? 'Forking' : 'Fork'}</button>
               <button type="button" className="btn" onClick={() => void exportPack()}>Export as .mrpack</button>
             </div>
           </div>
