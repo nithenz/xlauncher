@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { sortInstances } from '@shared/sort';
 import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
@@ -11,8 +12,8 @@ export type Route =
   | { page: 'settings' }
   | { page: 'new' };
 
-/** The tabs in the title bar, in order. */
-export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
+/** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
+export const TABS = [['library', 'Library'], ['discover', 'Discover']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
 /** What is open on top of the page. Forking has the instance it is about. */
@@ -31,6 +32,7 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   route: Route;
   /** Where New instance was opened from. */
   back: Route;
+  /** The instance picked in the library, or empty for none. Then the library shows the overview. */
   selected: string;
   palette: boolean;
   dialog?: Dialog;
@@ -84,10 +86,11 @@ export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise
 
 export const go = (route: Route) => set((s) => ({ route, back: s.route.page === 'new' ? s.back : s.route, palette: false }));
 export const goBack = () => go(get().back);
-/** Goes to the tab next to the current one, and around at the ends. */
+/** Goes to the tab next to the current one, and around at the ends. From a page that is no tab, it goes to the first or the last one. */
 function stepTab(by: 1 | -1) {
   const at = TABS.findIndex(([id]) => id === tabOf(get().route));
-  go({ page: TABS[(at + by + TABS.length) % TABS.length]![0] });
+  const to = at < 0 ? (by > 0 ? 0 : TABS.length - 1) : (at + by + TABS.length) % TABS.length;
+  go({ page: TABS[to]![0] });
 }
 export const openPalette = (palette: boolean) => set({ palette });
 export const openDialog = (dialog: Dialog) => set({ dialog, palette: false });
@@ -102,6 +105,12 @@ export function openInstance(id: string) {
   set((s) => ({ selected: id, instances: s.instances.map((i) => (i.id === id ? { ...i, lastOpened } : i)) }));
   // Only the order of the list depends on it, so failing to save it is nothing to bother anyone with.
   xl.markOpened(id).catch(() => {});
+}
+export const deselect = () => set({ selected: '' });
+/** What Library and the logo in the title bar do. In the library already, they go back to the overview. */
+export function openLibrary() {
+  if (get().route.page === 'library') deselect();
+  go({ page: 'library' });
 }
 /** Shows an instance in the library, in the view that is on. */
 export function showInstance(id: string) {
@@ -119,16 +128,21 @@ export function showGrid() {
   saveSettings({ view: 'grid' });
 }
 
-export const selectedInstance = (s: State): Instance | undefined =>
-  s.instances.find((i) => i.id === s.selected) ?? s.instances[0];
+export const selectedInstance = (s: State): Instance | undefined => s.instances.find((i) => i.id === s.selected);
+
+/** The instance to play when none is named: the selected one, or else the last played one, which the overview offers. */
+export const nextInstance = (s: State): Instance | undefined => selectedInstance(s) ?? sortInstances(s.instances, 'played')[0];
 
 export const installing = (jobs: Record<string, Job>, instanceId: string) =>
   Object.values(jobs).find((j) => j.instanceId === instanceId && (j.state === 'running' || j.state === 'paused'));
 
 export const phaseOf = (session: Session | undefined) => (session && session.phase !== 'ended' ? session.phase : 'idle');
 
+/** Whether an instance is being played, started or installed, so it can't be started now. */
+export const isBusy = (s: State, id: string) => phaseOf(s.sessions[id]) !== 'idle' || !!installing(s.jobs, id);
+
 export function play(id: string, target?: { world?: string; server?: string }) {
-  if (phaseOf(get().sessions[id]) !== 'idle' || installing(get().jobs, id)) return;
+  if (isBusy(get(), id)) return;
   if (get().route.page !== 'instance') showInstance(id);
   void attempt(xl.launch(id, target));
 }
@@ -157,7 +171,7 @@ export async function importPack(path?: string) {
 
 function current(): string {
   const { route } = get();
-  return route.page === 'instance' ? route.id : (selectedInstance(get())?.id ?? '');
+  return route.page === 'instance' ? route.id : (nextInstance(get())?.id ?? '');
 }
 
 /** Saves what is being typed. Fields do that when they lose the focus, which doesn't happen when their page goes away. */

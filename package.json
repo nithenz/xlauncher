@@ -1,7 +1,7 @@
 {
   "name": "xlauncher",
   "productName": "XLauncher",
-  "version": "0.1.0-alpha.37",
+  "version": "0.1.0-alpha.40",
   "description": "A cross-platform Minecraft launcher",
   "license": "MIT",
   "private": true,

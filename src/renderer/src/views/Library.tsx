@@ -1,15 +1,18 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { groupInstances, sortInstances, type InstanceGroup } from '@shared/sort';
-import type { Instance, Session, Settings, WorldList } from '@shared/types';
-import { LOADER_NAMES } from '@shared/types';
+import type { Instance, Session, Settings, World as SavedWorld, WorldList } from '@shared/types';
+import { LIBRARY_THEMES, LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
 import type { Choice } from '../filter';
-import { clock, dayTime, javaLabel, titleSize, versionLine } from '../format';
+import { clock, dayTime, javaLabel, played, titleSize, versionLine, wordSize } from '../format';
 import { Select } from '../select';
 import {
-  dismissSession, go, installing, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
+  deselect, dismissSession, go, installing, isBusy, nextInstance, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
 } from '../store';
-import { ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useMac, worldColor } from '../ui';
+import { knownTheme, LIBRARY_LOOKS, lightDark, lookOf } from '../themes';
+import {
+  ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useEscape, useMac, worldColor,
+} from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -76,7 +79,8 @@ function openTab(id: string, tab: Tab) {
 
 /**
  * Enter opens an instance's details, and with ⌘ or Ctrl it plays the instance. That is the one in the list with the focus,
- * or else the selected one. Any other button with the focus keeps Enter for itself.
+ * or else the selected one. With none selected, ⌘ or Ctrl plays the one the overview offers. Any other button with the
+ * focus keeps Enter for itself.
  */
 function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], selected?: Instance) {
   const mac = useMac();
@@ -86,8 +90,8 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
       if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || s.palette || s.dialog) return;
       const focused = document.activeElement ?? document.body;
       const own = instances[itemsIn(list).indexOf(focused as HTMLElement)];
-      const instance = own ?? selected;
       const plays = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const instance = own ?? selected ?? (plays ? nextInstance(s) : undefined);
       const opens = !e.metaKey && !e.ctrlKey && (!!own || focused === document.body);
       if (!instance || !(plays || opens)) return;
       e.preventDefault();
@@ -103,16 +107,17 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
 
 /**
  * The arrow keys pick another instance, unless something outside the list has the focus. Up and down go to the next row,
- * also when that is in another group. Left and right are for the grid only.
+ * also when that is in another group. Left and right are for the grid only. With none selected, they start at the first
+ * instance, or at the last one when going back.
  */
-function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected: Instance) {
+function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected?: Instance) {
   const sort = useStore((s) => s.settings.sort);
   const group = useStore((s) => s.settings.group);
 
   // Coming back to a long list, the selected instance may be further down. Opening it, pinning it or another order can move it too.
   useEffect(() => {
     list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [list, sort, group, selected.lastOpened, selected.pinned]);
+  }, [list, sort, group, selected?.lastOpened, selected?.pinned]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -124,8 +129,8 @@ function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], s
       if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.dialog || !(inList || focused === document.body)) return;
       e.preventDefault();
       const items = itemsIn(list);
-      const from = instances.findIndex((i) => i.id === selected.id);
-      const at = rows ? inNextRow(items, from, rows) : from + step;
+      const from = instances.findIndex((i) => i.id === selected?.id);
+      const at = from < 0 ? (step > 0 ? 0 : items.length - 1) : rows ? inNextRow(items, from, rows) : from + step;
       const item = items[at];
       if (!instances[at] || !item) return;
       useStore.setState({ selected: instances[at].id });
@@ -134,7 +139,7 @@ function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], s
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [list, instances, selected.id]);
+  }, [list, instances, selected?.id]);
 }
 
 /** What makes a button pick an instance: a click selects it and a double click plays it. */
@@ -180,8 +185,10 @@ const Groups = ({ groups, children }: { groups: InstanceGroup[]; children: (inst
 
 export function Library() {
   const view = useStore((s) => s.settings.view);
+  const empty = useStore((s) => !s.instances.length);
   const selected = useStore(selectedInstance);
-  if (!selected) return <Empty />;
+  useEscape(deselect);
+  if (empty) return <Empty />;
   return view === 'grid' ? <Grid instance={selected} /> : <World instance={selected} />;
 }
 
@@ -279,7 +286,115 @@ function Activity({ instance }: { instance: Instance }) {
   );
 }
 
-function World({ instance }: { instance: Instance }) {
+/** The worlds of the instances that were played last, the latest first. */
+function useLatestWorlds() {
+  const instances = useStore((s) => s.instances);
+  return useMemo(() => sortInstances(instances, 'played').slice(0, 3).map((i) => i.scene), [instances]);
+}
+
+/** The worlds of the library's theme, or else of the instances that were played last, side by side with the first in front. */
+function OverviewArt() {
+  const theme = useStore((s) => s.settings.libraryTheme);
+  const latest = useLatestWorlds();
+  return (
+    // Another theme comes up from the ground like another instance does.
+    <div key={theme} className="stage-art">
+      <div className="rise">
+        <div className="cluster float">
+          {(lookOf(theme).art ?? latest).map((scene, n) => <Chunk key={n} scene={scene} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The themes of the library to pick from. Settings has them too. */
+function Themes() {
+  const picked = useStore((s) => knownTheme(s.settings.libraryTheme));
+  const [latest = 'meadow'] = useLatestWorlds();
+  return (
+    <div className="library-themes" role="group" aria-label="Library theme">
+      <span aria-hidden="true">Theme</span>
+      {LIBRARY_THEMES.map((id) => {
+        const { name, art, color } = LIBRARY_LOOKS[id];
+        return (
+          <button
+            key={id} type="button" className="in-world" style={color ? ({ '--world': lightDark(color) } as CSSProperties) : worldColor(latest)}
+            aria-pressed={id === picked}
+            onClick={(e) => {
+              saveSettings({ libraryTheme: id });
+              // A click with the mouse leaves no focus behind, or the arrow keys wouldn't pick an instance.
+              if (e.detail) e.currentTarget.blur();
+            }}
+          ><Chunk scene={art?.[0] ?? latest} />{name}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The whole library in a few numbers, and the ways on from here. Whoever is signed in is greeted by name. */
+function OverviewInfo({ size }: { size: number }) {
+  const instances = useStore((s) => s.instances);
+  const player = useStore((s) => s.accounts.find((a) => a.active)?.name);
+  const next = useStore(nextInstance);
+  const last = Math.max(...instances.map((i) => i.lastPlayed ?? 0));
+  return (
+    <>
+      <h1 style={{ fontSize: player ? wordSize(player, size) : titleSize('Library', size) }}><span>{player ? `Hello, ${player}` : 'Library'}</span></h1>
+      <dl className="facts">
+        <dt>Instances</dt><dd className="mono">{instances.length}</dd>
+        <dt>Played</dt><dd className="mono">{played(instances.reduce((sum, i) => sum + i.playtime, 0)) || 'Not yet'}</dd>
+        <dt>Last played</dt><dd className="mono">{last ? dayTime(last) : 'Never'}</dd>
+      </dl>
+      <div className="stage-play">
+        {next && <div><PlayButton instance={next} named /></div>}
+        <div>
+          <button type="button" className="quiet" onClick={() => go({ page: 'new' })}>New instance<PlusIcon /></button>
+          <button type="button" className="quiet" onClick={() => go({ page: 'discover' })}>Browse modpacks<ArrowIcon /></button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** How many instances the overview looks for worlds in, the last played first. Each one means reading its saves. */
+const LOOK_IN = 6;
+
+/** The worlds that were played last, in any instance. */
+function RecentWorlds() {
+  const instances = useStore((s) => s.instances);
+  const recent = useMemo(() => sortInstances(instances.filter((i) => i.lastPlayed), 'played').slice(0, LOOK_IN), [instances]);
+  const [found, setFound] = useState<{ id: string; list: WorldList }[]>();
+  // Picking or changing an instance makes new objects, and that is no reason to read the saves again.
+  const key = recent.map((i) => `${i.id} ${i.lastPlayed}`).join();
+  useEffect(() => {
+    let live = true;
+    void Promise.all(recent.map(({ id }) => xl.worlds(id).then((list) => [{ id, list }], () => [])))
+      .then((lists) => live && setFound(lists.flat()));
+    return () => void (live = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const entries = (found ?? [])
+    .flatMap(({ id, list }) => {
+      const instance = instances.find((i) => i.id === id);
+      return instance ? list.worlds.map((world) => ({ instance, world, direct: list.quickPlay })) : [];
+    })
+    .sort((a, b) => (b.world.lastPlayed ?? 0) - (a.world.lastPlayed ?? 0))
+    .slice(0, 3);
+  return (
+    <section className="glass" aria-label="Recent worlds">
+      {!found ? <div className="jump" aria-busy="true" /> : (
+        <JumpList
+          entries={entries} where={(e) => e.instance.name}
+          text={entries.every((e) => e.direct) ? DIRECT : 'Older versions of Minecraft open at the title screen.'}
+        />
+      )}
+    </section>
+  );
+}
+
+function World({ instance }: { instance?: Instance }) {
   const { groups, instances } = useArranged();
   const list = useRef<HTMLDivElement>(null);
   useEnter(list, instances, instance);
@@ -293,23 +408,71 @@ function World({ instance }: { instance: Instance }) {
           <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
-          <Groups groups={groups}>{(some) => some.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}</Groups>
+          <Groups groups={groups}>{(some) => some.map((i) => <Row key={i.id} instance={i} on={i.id === instance?.id} />)}</Groups>
         </div>
         <footer><ViewSwitch /></footer>
       </aside>
 
-      <main key={instance.id} className="stage">
-        <Art instance={instance} />
-        <div className="stage-info">
-          <h1 style={{ fontSize: titleSize(instance.name, 76) }}><span>{instance.name}</span></h1>
-          <Facts instance={instance} />
-          <Actions instance={instance} />
-        </div>
-        <Activity instance={instance} />
-      </main>
+      {instance ? (
+        <main key={instance.id} className="stage">
+          <Art instance={instance} />
+          <div className="stage-info">
+            <h1 style={{ fontSize: titleSize(instance.name, 76) }}><span>{instance.name}</span></h1>
+            <Facts instance={instance} />
+            <Actions instance={instance} />
+          </div>
+          <Activity instance={instance} />
+        </main>
+      ) : (
+        <main key="overview" className="stage" aria-label="Overview">
+          <OverviewArt />
+          <div className="stage-info"><OverviewInfo size={76} /></div>
+          <div className="stage-foot">
+            <RecentWorlds />
+            <Themes />
+          </div>
+        </main>
+      )}
     </div>
   );
 }
+
+const DIRECT = 'Skips the title screen and loads straight into the world.';
+
+/** A world or server to go to, and the instance it is in. */
+interface Destination { instance: Instance; world: SavedWorld }
+
+function JumpButton({ instance, world }: Destination) {
+  const busy = useStore((s) => isBusy(s, instance.id));
+  return (
+    <button
+      type="button" className="btn small get" disabled={busy} aria-label={`${world.kind === 'Server' ? 'Join' : 'Play'} ${world.name}`}
+      onClick={() => play(instance.id, world.kind === 'Server' ? { server: world.id } : { world: world.id })}
+    ><PlayIcon /></button>
+  );
+}
+
+/** Up to three places to go to, each with where it is under its name. */
+const JumpList = <D extends Destination>({ entries, text, where }: { entries: D[]; text: string; where: (entry: D) => string }) => (
+  <div className="jump">
+    <div>
+      <h2>{entries.length ? 'Jump back in' : 'No worlds yet'}</h2>
+      <p>{entries.length ? text : 'Worlds you create and servers you add show up here.'}</p>
+    </div>
+    {entries.map((e) => (
+      <div key={`${e.instance.id}-${e.world.kind}-${e.world.id}`}>
+        <div>
+          <h3 className="clip">{e.world.name}</h3>
+          <JumpButton instance={e.instance} world={e.world} />
+        </div>
+        <p>
+          <span className="clip">{where(e)}</span>
+          <span>{e.world.lastPlayed ? dayTime(e.world.lastPlayed) : 'Server'}</span>
+        </p>
+      </div>
+    ))}
+  </div>
+);
 
 function Jump({ instance }: { instance: Instance }) {
   const [list, setList] = useState<WorldList>();
@@ -318,36 +481,14 @@ function Jump({ instance }: { instance: Instance }) {
     xl.worlds(instance.id).then((l) => live && setList(l), () => {});
     return () => void (live = false);
   }, [instance.id, instance.lastPlayed]);
-  const entries = [...(list?.worlds ?? []).slice(0, 3), ...(list?.servers ?? [])].slice(0, 3);
-  const direct = list?.quickPlay ?? true;
   // Says nothing until it knows, instead of claiming there are no worlds.
   if (!list) return <div className="jump" aria-busy="true" />;
   return (
-    <div className="jump">
-      <div>
-        <h2>{entries.length ? 'Jump back in' : 'No worlds yet'}</h2>
-        <p>
-          {!entries.length ? 'Worlds you create and servers you add show up here.'
-            : direct ? 'Skips the title screen and loads straight into the world.'
-            : `Minecraft ${instance.mc} opens at the title screen.`}
-        </p>
-      </div>
-      {entries.map((w) => (
-        <div key={`${w.kind}-${w.id}`}>
-          <div>
-            <h3 className="clip">{w.name}</h3>
-            <button
-              type="button" className="btn small get" aria-label={`${w.kind === 'Server' ? 'Join' : 'Play'} ${w.name}`}
-              onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}
-            ><PlayIcon /></button>
-          </div>
-          <p>
-            <span className="clip">{w.kind === 'Server' ? w.id : `${w.kind} world`}</span>
-            <span>{w.lastPlayed ? dayTime(w.lastPlayed) : 'Server'}</span>
-          </p>
-        </div>
-      ))}
-    </div>
+    <JumpList
+      entries={[...list.worlds.slice(0, 3), ...list.servers].slice(0, 3).map((world) => ({ instance, world }))}
+      where={({ world }) => (world.kind === 'Server' ? world.id : `${world.kind} world`)}
+      text={list.quickPlay ? DIRECT : `Minecraft ${instance.mc} opens at the title screen.`}
+    />
   );
 }
 
@@ -427,8 +568,8 @@ const NewTile = () => (
   </button>
 );
 
-/** What the World view shows of an instance, side by side to fit above the grid. */
-const Banner = ({ instance }: { instance: Instance }) => (
+/** What the World view shows of an instance, or of the library with none selected, side by side to fit above the grid. */
+const Banner = ({ instance }: { instance?: Instance }) => (instance ? (
   <section className="banner" aria-label="Selected instance">
     <div className="banner-info">
       <h1 style={{ fontSize: titleSize(instance.name, 56) }}>{instance.name}</h1>
@@ -438,16 +579,22 @@ const Banner = ({ instance }: { instance: Instance }) => (
     <Art instance={instance} />
     <Activity instance={instance} />
   </section>
-);
+) : (
+  <section className="banner" aria-label="Overview">
+    <div className="banner-info"><OverviewInfo size={56} /></div>
+    <OverviewArt />
+    <RecentWorlds />
+  </section>
+));
 
-function Grid({ instance }: { instance: Instance }) {
+function Grid({ instance }: { instance?: Instance }) {
   const { groups, instances } = useArranged();
   const tiles = useRef<HTMLDivElement>(null);
   useEnter(tiles, instances, instance);
   useArrows(tiles, instances, instance);
   return (
     <main className="column">
-      <Banner key={instance.id} instance={instance} />
+      <Banner key={instance?.id ?? 'overview'} instance={instance} />
       <div className="bar">
         <Heading />
         <div className="views"><ViewSwitch /></div>
@@ -457,7 +604,7 @@ function Grid({ instance }: { instance: Instance }) {
         <Groups groups={groups}>
           {(some, last) => (
             <div className="tiles">
-              {some.map((i) => <Tile key={i.id} instance={i} on={i.id === instance.id} />)}
+              {some.map((i) => <Tile key={i.id} instance={i} on={i.id === instance?.id} />)}
               {last && <NewTile />}
             </div>
           )}
