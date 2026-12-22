@@ -5,7 +5,7 @@ import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
 import { WindowSizeSelect } from '../select';
-import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
+import { Chevron, Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
@@ -216,7 +216,7 @@ function RuntimeRow({ runtime: r, users, onRemoved }: { runtime: Runtime; users:
         <th scope="row">
           {advanced ? (
             <button type="button" className="opener" aria-expanded={open} aria-controls={shown ? details : undefined}>
-              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
+              <Chevron />
               Java {r.major}
             </button>
           ) : `Java ${r.major}`}

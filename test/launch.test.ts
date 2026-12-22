@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildArguments, canQuickPlay, splitArguments, type LaunchInput } from '../src/main/core/launch';
+import { buildArguments, canQuickPlay, commandLines, nameParts, splitArguments, TOKEN, type LaunchInput } from '../src/main/core/launch';
 import type { VersionJson } from '../src/main/core/meta';
 
 const modern: VersionJson = {
@@ -63,6 +63,35 @@ describe('launch command', () => {
 it('knows from the version alone whether worlds can be opened directly', async () => {
   const known = await Promise.all(['26.4.1', '1.20', '23w14a', '26w51a', '1.19.4', '1.7.10', '22w45a', 'b1.7.3'].map(canQuickPlay));
   expect(known).toEqual([true, true, true, true, false, false, false, false]);
+});
+
+it('writes the command so a terminal reads the same arguments back', () => {
+  const args = ['-Xmx6G', '-cp', '/a b/one.jar:/two.jar', '--name', "it's", '--xuid', '', '--userProperties', '{}', '[x]', `token:${TOKEN}:id`];
+  expect(commandLines('/java 25/bin/java', args, 'darwin').join(' '))
+    .toBe(`'/java 25/bin/java' -Xmx6G -cp '/a b/one.jar:/two.jar' --name 'it'\\''s' --xuid '' --userProperties '{}' '[x]' token:$auth_token:id`);
+  expect(commandLines('C:\\Java\\java.exe', ['-cp', 'C:\\a.jar;C:\\b.jar', 'C:\\My Games\\', 'say "hi"', ''], 'win32').join(' '))
+    .toBe('C:\\Java\\java.exe -cp "C:\\a.jar;C:\\b.jar" "C:\\My Games\\\\" "say \\"hi\\"" ""');
+});
+
+it('gives each parameter of a command a line, together with its value', () => {
+  expect(commandLines('java', ['-Xms1G', '-Dos.name=x', '-p', '/m', '--add-opens', 'a/b=c', '-cp', '/a.jar', 'net.Main', '--demo', '--username', 'mossbyte', '--xuid', '', '--fullscreen'], 'linux'))
+    .toEqual(['java', '-Xms1G', '-Dos.name=x', '-p /m', '--add-opens a/b=c', '-cp /a.jar', 'net.Main', '--demo', '--username mossbyte', "--xuid ''", '--fullscreen']);
+  expect(commandLines('java', ['-XstartOnFirstThread', 'net.Main', 'mossbyte', 'token'], 'linux')).toEqual(['java', '-XstartOnFirstThread', 'net.Main', 'mossbyte', 'token']);
+});
+
+it('gives folders and the token a name without changing what a command says', () => {
+  const root = "/My Games (new)/Kit's";
+  const names: [string, string?][] = [[TOKEN], ['$instance_path', `${root}/instances/moss`], ['$xlmc_path', root]];
+  const command = commandLines(`${root}/java`, ['-cp', `${root}/a.jar:${root}/b.jar`, `-Dx=${root}/x`, '--gameDir', `${root}/instances/moss/game`, `${root}-old/c`, `/mnt${root}/d`, '--session', `token:${TOKEN}:id`], 'darwin').join(' ');
+  const parts = nameParts(command, names, 'darwin');
+  expect(parts.map((p) => (typeof p === 'string' ? p : p.name)).join('')).toBe(
+    `'$xlmc_path/java' -cp '$xlmc_path/a.jar:$xlmc_path/b.jar' '-Dx=$xlmc_path/x' --gameDir '$instance_path/game' '/My Games (new)/Kit'\\''s-old/c' '/mnt/My Games (new)/Kit'\\''s/d' --session token:$auth_token:id`,
+  );
+  expect(parts).toContainEqual({ name: TOKEN, path: undefined });
+  expect(parts.map((p) => (typeof p === 'string' ? p : p.path ?? p.name)).join('')).toBe(command);
+
+  const windows = nameParts(commandLines('C:\\x\\java.exe', ['-cp', 'C:\\x\\a.jar;C:\\x\\b.jar'], 'win32').join(' '), [['$xlmc_path', 'C:\\x']], 'win32');
+  expect(windows.map((p) => (typeof p === 'string' ? p : p.name)).join('')).toBe('$xlmc_path\\java.exe -cp "$xlmc_path\\a.jar;$xlmc_path\\b.jar"');
 });
 
 it('splits arguments like a shell', () => {
