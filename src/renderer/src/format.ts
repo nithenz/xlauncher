@@ -1,0 +1,50 @@
+import type { Instance, Runtime } from '@shared/types';
+import { LOADER_NAMES } from '@shared/types';
+
+const DAY = 86_400_000;
+const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+const part = (ms: number, options: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString('en-GB', options);
+
+/** "Today", "Yesterday", "Friday", "9 December", "9 December 2025" */
+export function day(ms: number): string {
+  const days = Math.round((midnight(Date.now()) - midnight(ms)) / DAY);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return part(ms, { weekday: 'long' });
+  const sameYear = new Date(ms).getFullYear() === new Date().getFullYear();
+  return part(ms, { day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+/** The same, for the middle of a sentence. */
+export const dayInline = (ms: number) => day(ms).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase());
+
+export function dayTime(ms: number): string {
+  const time = new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return day(ms) === 'Today' ? `Today, ${time}` : day(ms);
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+export const clock = (seconds: number) =>
+  `${two(Math.floor(seconds / 3600))}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+
+export function played(seconds: number): string {
+  if (seconds < 60) return '';
+  const hours = seconds / 3600;
+  return hours < 1 ? `${Math.floor(seconds / 60)} min` : `${hours < 10 ? hours.toFixed(1).replace('.0', '') : Math.round(hours)} h`;
+}
+
+export function bytes(n: number): string {
+  if (n < 1024 ** 2) return `${Math.ceil(n / 1024)} KB`;
+  return n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** Big display type that steps down for long names. */
+export const titleSize = (name: string, max: number) =>
+  Math.round(max * (name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48));
+
+export const versionLine = (i: Pick<Instance, 'mc' | 'loader'>) => `${i.mc} ${LOADER_NAMES[i.loader]}`;
+
+export function javaLabel(i: Instance, runtimes: Runtime[] = []): string {
+  const major = i.java === 'auto' ? i.javaMajor : (runtimes.find((r) => r.id === i.java)?.major ?? i.javaMajor);
+  return major ? `Java ${major}` : 'Java';
+}

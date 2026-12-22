@@ -1,0 +1,365 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ContentItem, ContentKind, Instance, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
+import { LOADER_NAMES, SCENES } from '@shared/types';
+import { xl } from '../api';
+import { bytes, day, dayInline, played, titleSize } from '../format';
+import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
+import { Chunk, Memory, PlayButton, Segmented, Switch, WindowSizeSelect } from '../ui';
+
+const TABS: Tab[] = ['Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
+
+/** Loads something and loads it again when asked or when a dependency changes. */
+function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefined, () => void] {
+  const [value, setValue] = useState<T>();
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void attempt(load()).then((v) => live && v !== undefined && setValue(v));
+    return () => void (live = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, round]);
+  return [value, useCallback(() => setRound((n) => n + 1), [])];
+}
+
+export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }) {
+  const { id } = instance;
+  const [mods] = useLoad(() => xl.content(id, 'mod'), [id, tab]);
+  const [worlds, reloadWorlds] = useLoad(() => xl.worlds(id), [id, tab, instance.lastPlayed]);
+  const [shots] = useLoad(() => xl.screenshots(id), [id, tab, instance.lastPlayed]);
+  const counts: Partial<Record<Tab, number>> = { Mods: mods?.length, Worlds: worlds?.worlds.length, Screenshots: shots?.length };
+  const loader = instance.loader === 'vanilla' ? '' : ` with ${LOADER_NAMES[instance.loader]}`;
+  const time = played(instance.playtime);
+
+  return (
+    <div className="column">
+      <div className="hero">
+        <Chunk scene={instance.scene} />
+        <div className="grow">
+          <h1 style={{ fontSize: titleSize(instance.name, 56) }} className="clip">{instance.name}</h1>
+          <p>
+            Minecraft {instance.mc}{loader}.{' '}
+            {instance.lastPlayed ? `Last played ${dayInline(instance.lastPlayed)}${instance.lastWorld ? ` in ${instance.lastWorld}` : ''}.` : 'Not played yet.'}
+            {time && ` ${time} in total.`}
+          </p>
+        </div>
+        <div className="actions">
+          <button type="button" className="btn big" onClick={() => void attempt(xl.openFolder(id))}>Open folder</button>
+          <PlayButton instance={instance} compact />
+        </div>
+      </div>
+      <div className="tabs" role="group" aria-label="Instance sections">
+        {TABS.map((t) => (
+          <button key={t} type="button" aria-pressed={t === tab} onClick={() => go({ page: 'instance', id, tab: t })}>
+            {t}{counts[t] !== undefined && <span className="mono">{counts[t]}</span>}
+          </button>
+        ))}
+      </div>
+      {tab === 'Mods' && <Content instance={instance} />}
+      {tab === 'Worlds' && <Worlds instance={instance} list={worlds} reload={reloadWorlds} />}
+      {tab === 'Screenshots' && <Shots id={id} shots={shots} />}
+      {tab === 'Console' && <Console id={id} />}
+      {tab === 'Options' && <Options instance={instance} />}
+    </div>
+  );
+}
+
+const KINDS: { value: ContentKind; label: string; one: string }[] = [
+  { value: 'mod', label: 'Mods', one: 'mod' },
+  { value: 'resourcepack', label: 'Resource packs', one: 'resource pack' },
+  { value: 'shader', label: 'Shaders', one: 'shader pack' },
+];
+
+function Content({ instance }: { instance: Instance }) {
+  const { id } = instance;
+  const [kind, setKind] = useState<ContentKind>(instance.loader === 'vanilla' ? 'resourcepack' : 'mod');
+  const [items, setItems] = useState<ContentItem[]>();
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState<string[]>([]);
+  const { label, one } = KINDS.find((k) => k.value === kind)!;
+
+  useEffect(() => {
+    let live = true;
+    setItems(undefined);
+    void (async () => {
+      const local = await attempt(xl.content(id, kind));
+      if (live) setItems(local ?? []);
+      // Being offline only means there is no word about updates.
+      const checked = local?.length ? await xl.checkUpdates(id, kind).catch(() => undefined) : undefined;
+      if (live && checked) setItems(checked);
+    })();
+    return () => void (live = false);
+  }, [id, kind]);
+
+  const reload = async () => setItems((await xl.checkUpdates(id, kind).catch(() => undefined)) ?? (await attempt(xl.content(id, kind))) ?? []);
+  const shown = (items ?? []).filter((i) => `${i.name} ${i.about} ${i.file}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const updates = (items ?? []).filter((i) => i.update);
+  const update = async (files: string[]) => {
+    setBusy(files);
+    await attempt(xl.updateContent(id, kind, files));
+    await reload();
+    setBusy([]);
+  };
+  const flip = async (item: ContentItem, on: boolean) => {
+    const set = (enabled: boolean) => setItems((list) => list?.map((i) => (i.file === item.file ? { ...i, enabled } : i)));
+    set(on);
+    await xl.toggleContent(id, kind, item.file, on).catch((e: unknown) => {
+      set(!on);
+      toast(e instanceof Error ? e.message : String(e));
+    });
+  };
+
+  return (
+    <main className="column">
+      <div className="tools">
+        <Segmented label="Kind" value={kind} options={KINDS} onChange={setKind} />
+        <label htmlFor="mod-q" className="sr">Filter {label.toLowerCase()}</label>
+        <input id="mod-q" className="line-input" placeholder={`Filter ${label.toLowerCase()}`} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+        {updates.length > 0 && (
+          <button type="button" className="btn" disabled={busy.length > 0} onClick={() => void update(updates.map((u) => u.file))}>
+            {busy.length ? 'Updating' : `Update ${updates.length} ${updates.length === 1 ? one : `${one}s`}`}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => void attempt(xl.addLocalContent(id, kind)).then((n) => (n ? reload() : undefined))}>From a file</button>
+        <button type="button" className="btn pri" disabled={kind === 'mod' && instance.loader === 'vanilla'} onClick={() => go({ page: 'discover', target: id })}>Add {label.toLowerCase()}</button>
+      </div>
+      <div className="grow scroll pad">
+        {shown.length > 0 && (
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col" style={{ width: '26%' }}>{label.replace(/s$/, '')}</th>
+                <th scope="col">Does</th>
+                <th scope="col" style={{ width: '25%' }}>Version</th>
+                <th scope="col" style={{ width: 100 }}>Source</th>
+                <th scope="col" style={{ width: 84 }}><span className="sr">Remove</span></th>
+                <th scope="col" style={{ width: 48 }} className="end">On</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((i) => (
+                <tr key={i.file} className={i.enabled ? '' : 'off'}>
+                  <th scope="row" className="clip" title={i.file}>{i.name}</th>
+                  <td className="clip" title={i.about}>{i.about}</td>
+                  <td className="mono">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span className="clip" title={i.version}>{i.version || '—'}</span>
+                      {i.update && (
+                        <button type="button" className="btn tiny" style={{ flex: '0 1 auto', minWidth: 0 }} disabled={busy.length > 0} title={i.update.version} onClick={() => void update([i.file])}>
+                          <span className="clip">Get {i.update.version}</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td>{i.source}</td>
+                  <td>
+                    <button type="button" className="quiet" style={{ height: 32, padding: '0 8px', fontSize: 13 }} aria-label={`Remove ${i.name}`}
+                      onClick={() => void attempt(xl.removeContent(id, kind, i.file)).then((gone) => gone && setItems((list) => list?.filter((x) => x.file !== i.file)))}>
+                      Remove
+                    </button>
+                  </td>
+                  <td className="end"><Switch on={i.enabled} label={i.name} onChange={(on) => void flip(i, on)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {items && !shown.length && (
+          <p className="note">
+            {items.length ? `Nothing here matches that. Add ${label.toLowerCase()} searches Modrinth.`
+              : kind === 'mod' && instance.loader === 'vanilla' ? 'Vanilla Minecraft has no mod loader. Make an instance with Fabric, Forge or NeoForge to use mods.'
+              : `No ${one}s yet. Add some from Modrinth or from a file.`}
+          </p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Worlds({ instance, list, reload }: { instance: Instance; list?: WorldList; reload: () => void }) {
+  const running = useStore((s) => phaseOf(s.sessions[instance.id]) !== 'idle');
+  const all = [...(list?.worlds ?? []), ...(list?.servers ?? [])];
+  return (
+    <main className="grow scroll pad">
+      {all.map((w) => (
+        <section key={`${w.kind}-${w.id}`} className="world">
+          <div className="grow">
+            <h2 className="clip">{w.name}</h2>
+            <p>
+              {w.kind === 'Server' ? `Server at ${w.id}.` : (
+                <>
+                  {w.kind}. {w.lastPlayed ? `Last played ${dayInline(w.lastPlayed)}. ` : ''}
+                  {w.lastBackup ? `Backed up ${dayInline(w.lastBackup)}.` : 'No backup yet.'}
+                </>
+              )}
+            </p>
+          </div>
+          <div className="actions">
+            {w.kind !== 'Server' && (
+              <button type="button" className="btn" style={{ height: 44 }} disabled={running} title={running ? 'Close the game first, so the copy is complete' : undefined}
+                onClick={() => void attempt(xl.backupWorld(instance.id, w.id)).then((path) => {
+                  if (!path) return;
+                  toast(`${w.name} is backed up.`);
+                  reload();
+                })}>Back up</button>
+            )}
+            {(list?.quickPlay || w.kind === 'Server') && (
+              <button type="button" className="btn pri" style={{ height: 44 }} disabled={running} onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}>
+                {w.kind === 'Server' ? 'Join server' : 'Play world'}
+              </button>
+            )}
+          </div>
+        </section>
+      ))}
+      {list && !all.length && <p className="note">No worlds yet. The ones you create in the game show up here.</p>}
+    </main>
+  );
+}
+
+const Shots = ({ id, shots }: { id: string; shots?: Screenshot[] }) => (
+  <main className="grow scroll">
+    {shots?.length ? (
+      <div className="shots">
+        {shots.map((s) => (
+          <button key={s.file} type="button" onClick={() => void attempt(xl.openScreenshot(id, s.file))}>
+            <img src={s.url} alt="" loading="lazy" /><span>{day(s.taken)}</span>
+          </button>
+        ))}
+      </div>
+    ) : shots && <div className="pad"><p className="note">No screenshots yet. Press F2 in the game to take one.</p></div>}
+  </main>
+);
+
+type Level = 'All' | 'Warnings' | 'Errors';
+
+function Console({ id }: { id: string }) {
+  const [lines, setLines] = useState<LogLine[]>();
+  const [level, setLevel] = useState<Level>('All');
+  const session = useStore((s) => s.sessions[id]);
+  const box = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+
+  useEffect(() => {
+    let live = true;
+    const load = () => void attempt(xl.log(id)).then((l) => live && l && setLines(l));
+    load();
+    // New lines come in batches. The first batch can overlap with what was just loaded, so reload then.
+    let first = true;
+    const off = onLog((from, more) => {
+      if (from !== id) return;
+      if (first) {
+        first = false;
+        load();
+      } else setLines((old) => [...(old ?? []), ...more].slice(-5000));
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [id, session?.startedAt]);
+
+  const shown = useMemo(
+    () => (lines ?? []).filter((l) => level === 'All' || l.level === 'ERROR' || (level === 'Warnings' && l.level === 'WARN')),
+    [lines, level],
+  );
+  useEffect(() => {
+    if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [shown]);
+
+  const status =
+    session?.phase === 'running' ? 'The game is running.'
+    : session?.phase === 'launching' ? `${session.title}, ${session.pct}%`
+    : session?.error ? session.error
+    : session ? 'Last session closed normally.'
+    : lines?.length ? 'From the last session.' : '';
+
+  return (
+    <main className="column">
+      <div className="tools">
+        <Segmented label="Log level" value={level} onChange={setLevel} options={(['All', 'Warnings', 'Errors'] as Level[]).map((v) => ({ value: v, label: v }))} />
+        <p className="grow mid clip" style={{ paddingLeft: 8 }} title={status}>{status}</p>
+        <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
+        <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
+      </div>
+      <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}>
+        {shown.map((l, i) => (
+          <div key={i} className={l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
+        ))}
+        {lines && !shown.length && (
+          <div><span /><span /><span>{level === 'All' ? 'Nothing yet. The log starts when you press Play.' : `No ${level.toLowerCase()} in this session.`}</span></div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
+  <div className="stack"><label htmlFor={id}>{label}</label>{children}</div>
+);
+
+function Options({ instance }: { instance: Instance }) {
+  const { id } = instance;
+  const [runtimes] = useLoad<Runtime[]>(() => xl.runtimes(), []);
+  const [size] = useLoad(() => xl.instanceSize(id), [id]);
+  const [name, setName] = useState(instance.name);
+  const [jvm, setJvm] = useState(instance.jvmArgs);
+  const save = (patch: Parameters<typeof xl.updateInstance>[1]) => void attempt(xl.updateInstance(id, patch));
+
+  return (
+    <main className="grow scroll">
+      <div className="options">
+        <div>
+          <Field id="opt-name" label="Name">
+            <input id="opt-name" className="field" value={name} maxLength={60} onChange={(e) => setName(e.target.value)}
+              onBlur={() => (name.trim() ? name !== instance.name && save({ name }) : setName(instance.name))}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+          </Field>
+          <Memory id="opt-ram" label="Memory" value={instance.ram} onChange={(ram) => save({ ram })} />
+          <Field id="opt-java" label="Java runtime">
+            <select id="opt-java" className="field" value={instance.java} onChange={(e) => save({ java: e.target.value })}>
+              <option value="auto">{instance.javaMajor ? `Java ${instance.javaMajor}, picked for this version` : 'Picked for this version'}</option>
+              {runtimes?.map((r) => <option key={r.id} value={r.id}>Java {r.major} ({r.build}, {r.managed ? 'XLauncher' : 'yours'})</option>)}
+            </select>
+          </Field>
+          <Field id="opt-size" label="Game window">
+            <WindowSizeSelect id="opt-size" value={instance.window} inherit onChange={(window) => save({ window })} />
+          </Field>
+        </div>
+        <div>
+          <Field id="opt-jvm" label="JVM arguments">
+            <textarea id="opt-jvm" className="field" rows={3} spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
+              onChange={(e) => setJvm(e.target.value)} onBlur={() => jvm !== instance.jvmArgs && save({ jvmArgs: jvm })} />
+          </Field>
+          <div className="stack">
+            <span className="label" id="opt-look">World look</span>
+            <div className="looks" role="group" aria-labelledby="opt-look">
+              {SCENES.map((s) => (
+                <button key={s} type="button" aria-label={LOOKS[s]} aria-pressed={s === instance.scene} onClick={() => save({ scene: s })}><Chunk scene={s} /></button>
+              ))}
+            </div>
+          </div>
+          <div className="ruled">
+            <p className="grow">{size === undefined ? 'Measuring its size.' : `Takes ${bytes(size)} on disk, not counting files shared between instances.`}</p>
+            <div className="actions">
+              <button type="button" className="btn" onClick={() => void attempt(xl.duplicateInstance(id)).then((copy) => copy && go({ page: 'instance', id: copy.id, tab: 'Options' }))}>Duplicate</button>
+              <button type="button" className="btn" onClick={() => void attempt(xl.exportPack(id)).then((path) => path && toast(`Exported to ${path}`))}>Export as .mrpack</button>
+            </div>
+          </div>
+          <div className="ruled">
+            <p className="grow">Deleting removes the mods, worlds and screenshots in this instance.</p>
+            <button type="button" className="btn" onClick={() => void attempt(xl.deleteInstance(id)).then((gone) => gone && go({ page: 'library' }))}>Delete instance</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export const LOOKS: Record<(typeof SCENES)[number], string> = {
+  cherry: 'Cherry grove', meadow: 'Meadow', snow: 'Snowy pines', mesa: 'Canyon workshop', sky: 'Sky islands', ocean: 'Lighthouse',
+  desert: 'Pyramid', nether: 'Nether portal', end: 'End pillars', retro: 'Stone tower', mush: 'Giant mushrooms', city: 'City blocks',
+  geode: 'Amethyst geode', jungle: 'Jungle temple',
+};

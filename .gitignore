@@ -7,6 +7,8 @@ out/
 dist/
 release/
 *.tsbuildinfo
+# Written for a moment while electron-vite reads its config
+electron.vite.config.*.mjs
 
 # Local environment and logs
 .env

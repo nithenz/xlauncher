@@ -1,0 +1,194 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
+import { message, xl } from './api';
+import { chunkUrl } from './chunk';
+import { attempt, installing, phaseOf, play, stop, useStore } from './store';
+
+export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
+  <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
+);
+
+export const useMac = () => useStore((s) => s.platform === 'darwin');
+
+/** Writes a shortcut the way the computer it runs on does. */
+export function Key({ of }: { of: string }) {
+  const mac = useMac();
+  return <kbd className="kbd">{mac ? `⌘${of}` : `Ctrl ${of}`}</kbd>;
+}
+
+export interface Option<T extends string> {
+  value: T;
+  label: string;
+  disabled?: boolean;
+}
+
+export function Segmented<T extends string>(props: {
+  label: string;
+  value: T | undefined;
+  options: Option<T>[];
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={props.label} className={`seg ${props.className ?? ''}`}>
+      {props.options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === props.value} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const Switch = ({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) => (
+  <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}>
+    <span />
+  </button>
+);
+
+/** Follows the pointer while dragging and saves only once it is let go. */
+export function Memory({ id, label, value, onChange, heading }: { id: string; label: string; value: number; onChange: (gb: number) => void; heading?: boolean }) {
+  const total = useStore((s) => s.totalMemory);
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const text = <label htmlFor={id}>{label}</label>;
+  const save = () => draft !== value && onChange(draft);
+  return (
+    <div className="stack">
+      <div className="between">
+        {heading ? <h2>{text}</h2> : text}
+        <span className="mono">{draft} GB</span>
+      </div>
+      <input
+        id={id} type="range" min={Math.min(2, value)} max={Math.max(4, value, Math.min(32, total - 2))} step={1} value={draft}
+        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={save} onKeyUp={save} onBlur={save}
+      />
+    </div>
+  );
+}
+
+const SIZES: Option<string>[] = [
+  { value: 'default', label: 'Minecraft decides' },
+  { value: 'fullscreen', label: 'Fullscreen' },
+  { value: '1920x1080', label: '1920 × 1080' },
+  { value: '1600x900', label: '1600 × 900' },
+  { value: '1280x720', label: '1280 × 720' },
+];
+
+export function WindowSizeSelect({ id, value, onChange, inherit }: { id: string; value: Instance['window']; onChange: (v: Instance['window']) => void; inherit?: boolean }) {
+  return (
+    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value as Instance['window'])}>
+      {SIZES.map((o) => (
+        <option key={o.value} value={o.value}>{o.value === 'default' && inherit ? 'Same as in Settings' : o.label}</option>
+      ))}
+    </select>
+  );
+}
+
+export function PlayButton({ instance, compact }: { instance: Instance; compact?: boolean }) {
+  const session = useStore((s) => s.sessions[instance.id]);
+  const job = useStore((s) => installing(s.jobs, instance.id));
+  const mac = useMac();
+  const phase = phaseOf(session);
+  const label = job ? (job.state === 'paused' ? 'Paused' : 'Installing') : phase === 'idle' ? 'Play' : phase === 'running' ? 'Stop' : 'Preparing';
+  const hint = job ? `${job.pct}%` : phase === 'idle' ? '⏎' : phase === 'running' ? (mac ? '⌘.' : 'Ctrl .') : `${session!.pct}%`;
+  return (
+    <button
+      type="button" className={`play ${compact ? 'compact' : ''}`} disabled={!!job || phase === 'launching'}
+      onClick={() => (phase === 'running' ? stop(instance.id) : play(instance.id))}
+    >
+      <span>{label}</span>
+      <span className="mono">{hint}</span>
+    </button>
+  );
+}
+
+export function Face({ account, size }: { account?: Account; size: number }) {
+  if (account?.face) return <img className="face" src={account.face} width={size} height={size} alt="" />;
+  return (
+    <svg className="face" width={size} height={size} viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="var(--raise)" d="M0 0h8v8H0z" />
+      <path fill="var(--dim)" d="M0 0h8v2H0zM0 2h1v1H0zM7 2h1v1H7zM2 4h1v1H2zM5 4h1v1H5zM3 6h2v1H3z" />
+    </svg>
+  );
+}
+
+export const Glyph = ({ size }: { size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 5 5" shapeRendering="crispEdges" role="img" aria-label="XLauncher">
+    <path fill="currentColor" d="M0 0h1v1H0zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM0 4h1v1H0zM4 4h1v1H4z" />
+  </svg>
+);
+
+/** Shows a code to type on Microsoft's page and waits for the answer. */
+export function SignIn({ onDone, children }: { onDone: () => void; children?: ReactNode }) {
+  const ready = useStore((s) => s.signInReady);
+  const [code, setCode] = useState<{ code: string; url: string; expiresAt: number }>();
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [round, setRound] = useState(0);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    setCode(undefined);
+    setError('');
+    xl.startSignIn().then((c) => live && setCode(c), (e: unknown) => live && setError(message(e)));
+    const off = xl.on((name, payload) => {
+      if (name !== 'signIn' || !live) return;
+      const event = payload as SignInEvent;
+      if (event.state === 'done') onDone();
+      if (event.state === 'failed') {
+        setCode(undefined);
+        setError(event.message);
+      }
+    });
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      live = false;
+      off();
+      clearInterval(timer);
+      void xl.cancelSignIn();
+    };
+    // Starting again is deliberate only when the person asks for a new code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, round]);
+
+  if (!ready) {
+    return (
+      <div className="code-card">
+        <h2>Sign-in isn't set up in this build</h2>
+        <p>It needs an Azure client ID that Mojang has approved. The README has the steps. Until then Minecraft runs in demo mode.</p>
+        {children && <div className="actions">{children}</div>}
+      </div>
+    );
+  }
+  const left = code ? Math.max(0, Math.round((code.expiresAt - now) / 1000)) : 0;
+  return (
+    <div className="code-card">
+      <p>{error || (code ? `Enter this code at ${code.url.replace(/^https:\/\/(www\.)?/, '')}` : 'Asking Microsoft for a code')}</p>
+      {!error && <div className="mono code selectable">{code?.code ?? '········'}</div>}
+      <div className="actions">
+        {error ? (
+          <button type="button" className="btn pri" onClick={() => setRound(round + 1)}>Get a new code</button>
+        ) : (
+          <>
+            <button type="button" className="btn pri" disabled={!code} onClick={() => code && void attempt(async () => {
+              await xl.copyText(code.code);
+              setCopied(true);
+              await xl.openExternal(code.url);
+            })}>Copy code and open browser</button>
+            <button type="button" className="btn" disabled={!code} onClick={() => code && void attempt(async () => {
+              await xl.copyText(code.code);
+              setCopied(true);
+            })}>{copied ? 'Copied' : 'Copy code'}</button>
+          </>
+        )}
+        {children}
+      </div>
+      {code && (
+        <div className="waiting"><span className="spin" />Waiting for sign-in. The code runs out in <span className="mono">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
+      )}
+    </div>
+  );
+}
