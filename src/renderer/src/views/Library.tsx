@@ -6,7 +6,7 @@ import { clock, dayTime, javaLabel, titleSize, versionLine } from '../format';
 import {
   dismissSession, go, installing, phaseOf, play, saveSettings, selectedInstance, showWorld, stop, useStore,
 } from '../store';
-import { Chunk, PlayButton, Segmented } from '../ui';
+import { Chunk, PlayButton, Segmented, worldColor } from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -39,21 +39,21 @@ const Empty = () => (
   </main>
 );
 
-function useTag(instance: Instance): { text: string; live: boolean } {
+function useTag(instance: Instance): { text: string; live?: 'busy' | 'good' } {
   const session = useStore((s) => s.sessions[instance.id]);
   const job = useStore((s) => installing(s.jobs, instance.id));
-  if (job) return { text: job.state === 'paused' ? 'Paused' : `${job.pct}%`, live: true };
+  if (job) return { text: job.state === 'paused' ? 'Paused' : `${job.pct}%`, live: 'busy' };
   const phase = phaseOf(session);
-  if (phase === 'running') return { text: 'Running', live: true };
-  if (phase === 'launching') return { text: `${session!.pct}%`, live: true };
-  return { text: instance.mc, live: false };
+  if (phase === 'running') return { text: 'Running', live: 'good' };
+  if (phase === 'launching') return { text: `${session!.pct}%`, live: 'busy' };
+  return { text: instance.mc };
 }
 
 function Row({ instance, on }: { instance: Instance; on: boolean }) {
   const tag = useTag(instance);
   return (
     <button
-      type="button" className="row" aria-pressed={on} onClick={() => useStore.setState({ selected: instance.id })}
+      type="button" className="row in-world" style={worldColor(instance.scene)} aria-pressed={on} onClick={() => useStore.setState({ selected: instance.id })}
       onDoubleClick={() => play(instance.id)}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' || !on) return;
@@ -63,7 +63,7 @@ function Row({ instance, on }: { instance: Instance; on: boolean }) {
     >
       <Chunk scene={instance.scene} className="row-art" />
       <b className="clip">{instance.name}</b>
-      <span className={`mono ${tag.live ? 'live' : ''}`}>{tag.text}</span>
+      <span className={`mono ${tag.live ?? ''}`}>{tag.text}</span>
     </button>
   );
 }
@@ -190,7 +190,7 @@ function Running({ instance, session }: { instance: Instance; session: Session }
   return (
     <div className="live-panel">
       <div className="grow">
-        <h2>{instance.name} is running</h2>
+        <h2><i className="dot" />{instance.name} is running</h2>
         <p>
           {session.demo ? 'Demo mode. Sign in under Settings to play the full game.'
             : tray ? `The launcher stays open in the ${mac ? 'menu bar' : 'tray'}.` : 'You can close the launcher, the game keeps running.'}
@@ -203,9 +203,9 @@ function Running({ instance, session }: { instance: Instance; session: Session }
 }
 
 const Failed = ({ instance, session }: { instance: Instance; session: Session }) => (
-  <div className="live-panel" role="alert">
+  <div className="live-panel failed" role="alert">
     <div className="grow">
-      <h2>{session.startedAt ? `${instance.name} stopped unexpectedly` : `Couldn't start ${instance.name}`}</h2>
+      <h2 className="bad">{session.startedAt ? `${instance.name} stopped unexpectedly` : `Couldn't start ${instance.name}`}</h2>
       <p className="selectable">{session.error}</p>
     </div>
     <button type="button" className="btn tall" onClick={() => go({ page: 'instance', id: instance.id, tab: 'Console' })}>Open console</button>
@@ -216,9 +216,9 @@ const Failed = ({ instance, session }: { instance: Instance; session: Session })
 function Tile({ instance }: { instance: Instance }) {
   const tag = useTag(instance);
   return (
-    <button type="button" className="tile" onClick={() => showWorld(instance.id)}>
+    <button type="button" className="tile in-world" style={worldColor(instance.scene)} onClick={() => showWorld(instance.id)}>
       <Chunk scene={instance.scene} />
-      <span><b className="clip">{instance.name}</b><small>{versionLine(instance)}{tag.live ? `, ${tag.text.toLowerCase()}` : ''}</small></span>
+      <span><b className="clip">{instance.name}</b><small>{versionLine(instance)}{tag.live && <>, <span className={tag.live}>{tag.text.toLowerCase()}</span></>}</small></span>
     </button>
   );
 }

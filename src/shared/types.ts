@@ -57,7 +57,8 @@ export interface Settings {
   /** 'advanced' adds paths and technical details to what 'default' shows. */
   mode: 'default' | 'advanced';
   theme: 'system' | 'light' | 'dark';
-  accent: 'mono' | 'lime' | 'orange' | 'blue';
+  /** 'world' takes the color of the world you are looking at. */
+  accent: 'world' | 'mono' | 'lime' | 'orange' | 'blue';
   corners: 'squared' | 'rounded';
   /** Draws text, controls and pictures a little smaller. */
   compact: boolean;

@@ -3,7 +3,7 @@ import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
 import { message, xl } from '../api';
 import { attempt, importPack, showWorld, useStore } from '../store';
-import { Chunk, Memory, Segmented } from '../ui';
+import { Chunk, Memory, Segmented, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
 const NAMES: Record<Scene, string> = {
@@ -68,7 +68,7 @@ export function NewInstance() {
   };
 
   return (
-    <main className="page">
+    <main className="page in-world" style={worldColor(scene)}>
       <div className="half new-art">
         <Chunk key={scene} scene={scene} className="rise" />
         <div className="looks" role="group" aria-label="World look">

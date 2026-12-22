@@ -4,7 +4,7 @@ import { LOADER_NAMES } from '@shared/types';
 import { message, xl } from '../api';
 import { titleSize } from '../format';
 import { attempt, go, selectedInstance, useStore } from '../store';
-import { Chunk, Segmented } from '../ui';
+import { Chunk, Segmented, worldColor } from '../ui';
 
 const TYPES: { value: ProjectType; label: string }[] = [
   { value: 'modpack', label: 'Modpacks' },
@@ -86,7 +86,7 @@ function InstallButton({ project, instanceId, have, onDone, main }: { project: P
   if (have && !job) return <button type="button" className="btn small have" disabled>{project.type === 'modpack' ? 'In library' : 'Installed'}</button>;
   const label = job ? (job.state === 'paused' ? 'Waits for the game' : `Installing ${job.pct}%`) : starting ? 'Starting' : 'Install';
   return (
-    <button type="button" className={`btn small ${main ? 'pri' : ''}`} disabled={!!job || starting || (project.type !== 'modpack' && !instanceId)} onClick={() => {
+    <button type="button" className={`btn small ${main ? 'pri' : 'get'}`} disabled={!!job || starting || (project.type !== 'modpack' && !instanceId)} onClick={() => {
       setStarting(true);
       void attempt(xl.installProject(project, instanceId)).then(onDone).finally(() => setStarting(false));
     }}>{label}</button>
@@ -112,7 +112,7 @@ function Packs() {
 
   return (
     <main className="page">
-      <section className="featured" aria-label="Featured modpack">
+      <section className="featured in-world" style={worldColor(featured?.scene ?? 'cherry')} aria-label="Featured modpack">
         {featured ? (
           <>
             <h1 style={{ fontSize: titleSize(featured.title, 76) }}>{featured.title}</h1>
@@ -135,7 +135,7 @@ function Packs() {
             <>
               <div className="packs">
                 {hits?.filter((p) => text || p.id !== featured?.id).map((p) => (
-                  <article key={p.id} className="pack">
+                  <article key={p.id} className="pack in-world" style={worldColor(p.scene)}>
                     <Chunk scene={p.scene} />
                     <div>
                       <h2>{p.title}</h2>
@@ -234,7 +234,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
 
 const Problem = ({ text, again }: { text: string; again: () => void }) => (
   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 16, padding: 24 }} role="alert">
-    <p className="problem">{text}</p>
+    <p className="problem bad">{text}</p>
     <button type="button" className="btn" onClick={again}>Try again</button>
   </div>
 );

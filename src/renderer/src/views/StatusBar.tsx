@@ -7,6 +7,7 @@ interface Activity {
   id: string;
   text: string;
   open?: () => void;
+  playing?: boolean;
 }
 
 /** What is being started, played or installed right now. */
@@ -18,6 +19,7 @@ function useActivity(): Activity[] {
       id: s.instanceId,
       text: s.phase === 'running' ? `${name(s.instanceId)} is running` : `Starting ${name(s.instanceId)} ${s.pct}%`,
       open: () => showWorld(s.instanceId),
+      playing: s.phase === 'running',
     })),
     ...Object.values(jobs).filter((j) => j.state === 'running' || j.state === 'paused').map((j) => ({
       id: j.id,
@@ -72,7 +74,7 @@ export function StatusBar() {
         )}
       </span>
       <span className="grow" />
-      {first?.open ? <button type="button" className="busy" onClick={first.open}><i className="spin" /><span className="clip">{text}</span></button>
+      {first?.open ? <button type="button" className="busy" onClick={first.open}><i className={first.playing ? 'dot' : 'spin'} /><span className="clip">{text}</span></button>
         : first && <span className="busy"><i className="spin" /><span className="clip">{text}</span></span>}
     </footer>
   );
