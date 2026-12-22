@@ -54,7 +54,7 @@ Settings shows what you are running, and so does the bottom bar if you turn it o
 
 The About window has the full details for a bug report, with a button to copy them. Open it from the app menu, or by clicking the version in the bottom bar.
 
-The commit is read when a build or dev server starts, so restart the dev server to see a new one there.
+The commit is read whenever the main process or preload is built. Development builds also show a **native build** ID there. It is made from the built main process and preload, so it changes exactly when that code does, committed or not. The packaged app doesn't need it, because its native code always belongs to its version.
 
 ## Code in a devcontainer, window on your computer
 
@@ -82,6 +82,8 @@ Interface changes show up live. When the main process or preload changes, the wi
 
 To use another port, set it on both sides: `XL_PORT=5180 npm run dev:remote` and `npm run dev:native -- 5180`.
 
+Both sides print the native build ID, so you can see whether the window runs the latest code. The two scripts can come from different checkouts. If they no longer understand each other, `dev:native` stops and says which side to update.
+
 `dev:native` runs the code it receives, so it only ever connects to `localhost`.
 
 Don't share one `node_modules` folder between the devcontainer and your computer. Electron and the build tools install files for one system only.
@@ -91,7 +93,7 @@ Don't share one `node_modules` folder between the devcontainer and your computer
 Without an account Minecraft runs in its own demo mode. To sign in, the launcher needs an Azure client ID that Mojang has approved:
 
 1. In the [Azure portal](https://portal.azure.com), open **Microsoft Entra ID → App registrations → New registration** and choose **Personal Microsoft accounts only**. No redirect address is needed.
-2. Under **Authentication**, turn on **Allow public client flows**.
+2. Under **Authentication**, turn on **Allow public client flows**. In the new view it is on the **Settings** tab. Leave the redirect addresses empty.
 3. Ask Mojang to approve the **Application (client) ID** at <https://aka.ms/mce-reviewappid>. Until they do, sign-in stops at the last step with a message saying so.
 4. Copy `.env.example` to `.env`, fill in the ID and restart:
 

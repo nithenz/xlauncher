@@ -22,6 +22,7 @@ import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
 import { drawFace } from './face';
+import { BUILD_FILE, fingerprint } from './fingerprint';
 
 interface Config {
   settings?: Partial<Settings>;
@@ -45,7 +46,6 @@ const DEFAULTS: Settings = {
   onboarded: false,
 };
 
-const BUILD = typeof __BUILD__ === 'undefined' ? { label: app.getVersion() } : __BUILD__;
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
 
 const LOG_LIMIT = 5000;
@@ -60,10 +60,24 @@ interface Running {
   counted?: number;
 }
 
+/** What identifies this build. A development build also names its native code, committed or not. */
+async function readBuild(): Promise<{ label: string; facts: [string, string][] }> {
+  const out = join(import.meta.dirname, '..');
+  const info = await readJson<{ label: string; commit?: string }>(join(out, BUILD_FILE));
+  const facts: [string, string][] = info?.commit ? [['Commit', info.commit]] : [];
+  if (!app.isPackaged) {
+    const native = await fingerprint(out);
+    const built = new Date(native.built).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    facts.push(['Native build', `${native.id}, ${built}`]);
+  }
+  return { label: info?.label ?? app.getVersion(), facts };
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class Service {
   settings: Settings = { ...DEFAULTS };
+  private build: Awaited<ReturnType<typeof readBuild>> = { label: app.getVersion(), facts: [] };
   private readonly configFile = join(app.getPath('userData'), 'config.json');
   private readonly defaultDir = join(app.getPath('userData'), 'game');
   private readonly running = new Map<string, Running>();
@@ -88,6 +102,8 @@ export class Service {
   }
 
   async start(): Promise<void> {
+    // Read once at the start: a rebuild replaces the files, but not the code that is running.
+    this.build = await readBuild().catch(() => this.build);
     const config = await readJson<Config>(this.configFile);
     const memory = Math.round(os.totalmem() / 1024 ** 3);
     this.settings = { ...DEFAULTS, ram: Math.max(2, Math.min(4, Math.floor(memory / 2))), ...config?.settings };
@@ -343,10 +359,10 @@ export class Service {
       platform: process.platform,
       arch: process.arch,
       totalMemory: Math.round(os.totalmem() / 1024 ** 3),
-      version: BUILD.label,
+      version: this.build.label,
       about: [
         ['Version', app.getVersion()],
-        ...(BUILD.commit ? [['Commit', BUILD.commit] as [string, string]] : []),
+        ...this.build.facts,
         ['Build', app.isPackaged ? 'Installed app' : 'Development'],
         ['Electron', process.versions.electron],
         ['Chromium', process.versions.chrome],

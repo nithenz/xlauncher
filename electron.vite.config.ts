@@ -46,12 +46,20 @@ function buildInfo(): { label: string; commit?: string } {
   };
 }
 
+/** Kept outside the code, so the native build ID only changes when the code does. */
+const buildFile = {
+  name: 'build-file',
+  generateBundle(this: { emitFile(file: { type: 'asset'; fileName: string; source: string }): void }) {
+    this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify(buildInfo()) });
+  },
+};
+
 const alias = { '@shared': resolve(import.meta.dirname, 'src/shared') };
 
 export default defineConfig({
   main: {
     resolve: { alias },
-    define: { __BUILD__: JSON.stringify(buildInfo()) },
+    plugins: [buildFile],
     build: { rollupOptions: { input: resolve(import.meta.dirname, 'src/main/index.ts') } },
   },
   preload: {
