@@ -34,3 +34,16 @@ Keep the user informed about where the work is:
   ```
 
 Using the skills by default doesn't approve anything destructive. Removing worktrees, discarding changes and purging dependencies still need an explicit request each time.
+
+## Updating a branch from its base
+
+To bring a branch up to date with its base branch, first update the base branch to its latest commit, then merge it in:
+
+```bash
+worktree base update <base-branch>    # when the base branch has a base worktree in wt, as main does
+cd <worktree-path> && git merge --no-ff <base-branch>
+```
+
+If the base branch has no base worktree, fetch and fast-forward it to its latest commit another way before merging.
+
+Don't run `git rebase` unless the user explicitly asks for it by saying "use git rebase". "Rebase it onto the new main" and similar wording is not that request: it means updating the branch with the steps above.
