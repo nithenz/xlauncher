@@ -1,0 +1,19 @@
+# Old 2018-2020 implementations, kept locally for reference only
+.old/
+
+# Dependencies and build output
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Local environment and logs
+.env
+.env.local
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
