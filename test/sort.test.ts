@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sortInstances } from '../src/shared/sort';
+import { pinnedFirst, sortInstances } from '../src/shared/sort';
 import type { Instance } from '../src/shared/types';
 
 const instance = (id: string, times: Pick<Instance, 'created' | 'lastPlayed' | 'lastOpened'>) => ({ id, ...times }) as Instance;
@@ -28,5 +28,13 @@ describe('sorting instances', () => {
     const before = [...instances];
     order('created');
     expect(instances).toEqual(before);
+  });
+});
+
+describe('pinned instances', () => {
+  it('go first, and keep the picked order among themselves and the others', () => {
+    const pinned = instances.map((i) => ({ ...i, pinned: i.id === 'looked at' || i.id === 'just made' }));
+    expect(pinnedFirst(sortInstances(pinned, 'played')).map((i) => i.id))
+      .toEqual(['just made', 'looked at', 'old favorite', 'played before opening counted']);
   });
 });
