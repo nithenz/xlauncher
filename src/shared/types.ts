@@ -370,6 +370,7 @@ export interface Api {
   snapshot(): Promise<Snapshot>;
   setSettings(patch: Partial<Settings>): Promise<void>;
   chooseGameDir(): Promise<void>;
+  openGameDir(): Promise<void>;
 
   versions(): Promise<McVersion[]>;
   versionInfo(mc: string): Promise<VersionInfo>;
@@ -383,6 +384,8 @@ export interface Api {
   /** Asks first. Resolves to whether the instance was deleted. */
   deleteInstance(id: string): Promise<boolean>;
   instanceSize(id: string): Promise<number>;
+  /** A SHA-256 of what the instance runs, or null before its first launch has settled the loader version. */
+  instanceHash(id: string): Promise<string | null>;
   openFolder(id: string, sub?: 'root' | 'mods' | 'saves' | 'screenshots' | 'logs'): Promise<void>;
   /** The instance's own folder comes first, then the game folder in it. */
   instancePaths(id: string): Promise<InstancePath[]>;
@@ -441,8 +444,8 @@ export interface Api {
 }
 
 export const API_METHODS: (keyof Api)[] = [
-  'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
-  'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
+  'snapshot', 'setSettings', 'chooseGameDir', 'openGameDir', 'versions', 'versionInfo',
+  'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'instanceHash', 'openFolder',
   'instancePaths', 'showInstancePath',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',

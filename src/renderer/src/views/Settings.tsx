@@ -5,7 +5,7 @@ import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
 import { WindowSizeSelect } from '../select';
-import { Chevron, Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad } from '../ui';
+import { Chevron, Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad, useOpenFolder } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
@@ -63,6 +63,7 @@ export function Settings() {
   const { settings, accounts, instances, gameDirLabel, platform, version } = useStore();
   const [signingIn, setSigningIn] = useState(false);
   const advanced = useAdvanced();
+  const openFolder = useOpenFolder();
   const [runtimes, reload, detecting, detect] = useRuntimes(advanced);
   const [allRuntimes, setAllRuntimes] = useState(false);
   const [jvm, setJvm] = useState(settings.jvmArgs);
@@ -213,7 +214,10 @@ export function Settings() {
             <h2>Game folder</h2>
             <div className="pair">
               <span className="mono clip selectable fine" title={gameDirLabel}>{gameDirLabel}</span>
-              <button type="button" className="btn" onClick={() => void attempt(xl.chooseGameDir())}>Change</button>
+              <div className="actions">
+                <button type="button" className="btn" onClick={() => void attempt(xl.openGameDir())}>{openFolder}</button>
+                <button type="button" className="btn" onClick={() => void attempt(xl.chooseGameDir())}>Change</button>
+              </div>
             </div>
           </section>
         </div>
