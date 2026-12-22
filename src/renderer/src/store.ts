@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Command, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
-export type Tab = 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Paths';
+export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Paths';
 export type Route =
   | { page: 'library' }
   | { page: 'instance'; id: string; tab: Tab }
@@ -10,11 +10,17 @@ export type Route =
   | { page: 'settings' }
   | { page: 'new' };
 
+/** The tabs in the title bar, in order. */
+export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
+export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
+
 interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   ready: boolean;
   sessions: Record<string, Session>;
   jobs: Record<string, Job>;
   route: Route;
+  /** Where New instance was opened from. */
+  back: Route;
   selected: string;
   palette: boolean;
   aboutOpen: boolean;
@@ -37,6 +43,7 @@ export const useStore = create<State>(() => ({
   version: '',
   about: [],
   route: { page: 'library' },
+  back: { page: 'library' },
   selected: '',
   palette: false,
   aboutOpen: false,
@@ -64,7 +71,13 @@ export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise
   }
 }
 
-export const go = (route: Route) => set({ route, palette: false });
+export const go = (route: Route) => set((s) => ({ route, back: s.route.page === 'new' ? s.back : s.route, palette: false }));
+export const goBack = () => go(get().back);
+/** Goes to the tab next to the current one, and around at the ends. */
+function stepTab(by: 1 | -1) {
+  const at = TABS.findIndex(([id]) => id === tabOf(get().route));
+  go({ page: TABS[(at + by + TABS.length) % TABS.length]![0] });
+}
 export const openPalette = (palette: boolean) => set({ palette });
 export const openAbout = (aboutOpen: boolean) => set({ aboutOpen, palette: false });
 export const saveSettings = (patch: Partial<Settings>) => {
@@ -122,6 +135,8 @@ function command(name: Command) {
     case 'grid': return showGrid();
     case 'discover': return go({ page: 'discover' });
     case 'settings': return go({ page: 'settings' });
+    case 'previous-tab': return stepTab(-1);
+    case 'next-tab': return stepTab(1);
     case 'new-instance': return go({ page: 'new' });
     case 'palette': return openPalette(!get().palette);
     case 'play': return current() ? play(current()) : undefined;

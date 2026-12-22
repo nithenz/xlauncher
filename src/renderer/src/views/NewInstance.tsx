@@ -5,8 +5,8 @@ import { message, xl } from '../api';
 import type { Choice } from '../filter';
 import { day } from '../format';
 import { Select } from '../select';
-import { attempt, importPack, showWorld, useStore } from '../store';
-import { Chunk, Memory, Segmented, worldColor } from '../ui';
+import { attempt, goBack, importPack, showWorld, useStore } from '../store';
+import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
 
 const NAMES: Record<Scene, string> = {
@@ -41,6 +41,10 @@ export function NewInstance() {
     );
   };
   useEffect(load, []);
+
+  useEscape(() => {
+    if (!busy) goBack();
+  });
 
   useEffect(() => {
     if (!mc) return;
@@ -85,7 +89,10 @@ export function NewInstance() {
         e.preventDefault();
         if (mc && !busy) void create();
       }}>
-        <h1>New instance</h1>
+        <header className="between">
+          <h1>New instance</h1>
+          <button type="button" className="btn small" disabled={busy} onClick={goBack}>Cancel <Key of="Esc" alone /></button>
+        </header>
         <div className="stack">
           <label htmlFor="ni-name">Name</label>
           <input id="ni-name" className="name-input" value={title} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" />
@@ -115,7 +122,7 @@ export function NewInstance() {
         </div>
         <Memory id="ni-ram" label="Memory" value={memory} onChange={setMemory} />
         <footer>
-          <button type="submit" className="btn pri" disabled={!mc || busy}>Create instance</button>
+          <button type="submit" className="btn pri" disabled={!mc || busy}>Create instance<ArrowIcon size={20} /></button>
           <button type="button" className="btn" onClick={() => void importPack()}>Import a modpack</button>
         </footer>
       </form>

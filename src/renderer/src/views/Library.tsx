@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Instance, Session, WorldList } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
@@ -6,7 +6,7 @@ import { clock, dayTime, javaLabel, titleSize, versionLine } from '../format';
 import {
   dismissSession, go, installing, phaseOf, play, saveSettings, selectedInstance, showWorld, stop, useStore,
 } from '../store';
-import { Chunk, PlayButton, Segmented, worldColor } from '../ui';
+import { ArrowIcon, Chunk, PlayButton, PlayIcon, PlusIcon, Segmented, worldColor } from '../ui';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -22,7 +22,7 @@ export function Library() {
   const view = useStore((s) => s.settings.view);
   const selected = useStore(selectedInstance);
   if (!selected) return <Empty />;
-  return view === 'grid' ? <Grid /> : <World key={selected.id} instance={selected} />;
+  return view === 'grid' ? <Grid /> : <World instance={selected} />;
 }
 
 const Empty = () => (
@@ -32,7 +32,7 @@ const Empty = () => (
       <h1>Start your first world</h1>
       <p>An instance is its own copy of Minecraft, with its own version, mods and worlds. Make as many as you like.</p>
       <div className="actions">
-        <button type="button" className="btn pri big" onClick={() => go({ page: 'new' })}>New instance</button>
+        <button type="button" className="btn pri big" onClick={() => go({ page: 'new' })}>New instance<PlusIcon size={18} /></button>
         <button type="button" className="btn big" onClick={() => go({ page: 'discover' })}>Browse modpacks</button>
       </div>
     </div>
@@ -53,13 +53,13 @@ function Row({ instance, on }: { instance: Instance; on: boolean }) {
   const tag = useTag(instance);
   return (
     <button
-      type="button" className="row in-world" style={worldColor(instance.scene)} aria-pressed={on} onClick={() => useStore.setState({ selected: instance.id })}
-      onDoubleClick={() => play(instance.id)}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' || !on) return;
-        e.preventDefault();
-        play(instance.id);
+      type="button" className="row in-world" style={worldColor(instance.scene)} aria-pressed={on}
+      onClick={(e) => {
+        useStore.setState({ selected: instance.id });
+        // A click with the mouse leaves no focus behind, or the arrow keys would outline the row.
+        if (e.detail) e.currentTarget.blur();
       }}
+      onDoubleClick={() => play(instance.id)}
     >
       <Chunk scene={instance.scene} className="row-art" />
       <b className="clip">{instance.name}</b>
@@ -72,23 +72,49 @@ function World({ instance }: { instance: Instance }) {
   const instances = useStore((s) => s.instances);
   const session = useStore((s) => s.sessions[instance.id]);
   const phase = phaseOf(session);
-  const open = (tab: 'Mods' | 'Console' | 'Options') => () => go({ page: 'instance', id: instance.id, tab });
+  const open = (tab: 'Details' | 'Mods' | 'Console' | 'Options') => () => go({ page: 'instance', id: instance.id, tab });
   const pct = session?.pct ?? 0;
+  const list = useRef<HTMLDivElement>(null);
+
+  // Coming back to a long list, the selected instance may be further down.
+  useEffect(() => {
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  useEffect(() => {
+    // Up and down pick another instance, unless something outside the list has the focus.
+    const key = (e: KeyboardEvent) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const s = useStore.getState();
+      const focused = document.activeElement ?? document.body;
+      const inList = !!list.current?.contains(focused);
+      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.aboutOpen || !(inList || focused === document.body)) return;
+      e.preventDefault();
+      const at = instances.findIndex((i) => i.id === instance.id) + step;
+      const row = list.current?.children[at] as HTMLElement | undefined;
+      if (!instances[at] || !row) return;
+      useStore.setState({ selected: instances[at].id });
+      row.scrollIntoView({ block: 'nearest' });
+      if (inList) row.focus();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [instances, instance.id]);
 
   return (
     <div className="page">
       <aside className="instances" aria-label="Instances">
         <header>
           <h2>Instances <span className="mono dim">{instances.length}</span></h2>
-          <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New +</button>
+          <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
-        <div className="grow scroll">
+        <div className="grow scroll" ref={list}>
           {instances.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}
         </div>
         <footer><ViewSwitch /></footer>
       </aside>
 
-      <main className="stage">
+      <main key={instance.id} className="stage">
         <div className="stage-art">
           <div className="rise">
             <div className={phase === 'launching' ? '' : 'float'} style={{ position: 'relative' }}>
@@ -111,6 +137,7 @@ function World({ instance }: { instance: Instance }) {
               <button type="button" className="quiet" onClick={open('Mods')}>Mods</button>
               <button type="button" className="quiet" onClick={open('Console')}>Console</button>
               <button type="button" className="quiet" onClick={open('Options')}>Options</button>
+              <button type="button" className="quiet accent" onClick={open('Details')}>See Details<ArrowIcon /></button>
             </div>
           </div>
         </div>
@@ -147,13 +174,19 @@ function Jump({ instance }: { instance: Instance }) {
         </p>
       </div>
       {entries.map((w) => (
-        <button key={`${w.kind}-${w.id}`} type="button" onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}>
-          <span className="clip">{w.name}</span>
-          <span>
+        <div key={`${w.kind}-${w.id}`}>
+          <div>
+            <h3 className="clip">{w.name}</h3>
+            <button
+              type="button" className="btn small get" aria-label={`${w.kind === 'Server' ? 'Join' : 'Play'} ${w.name}`}
+              onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}
+            ><PlayIcon /></button>
+          </div>
+          <p>
             <span className="clip">{w.kind === 'Server' ? w.id : `${w.kind} world`}</span>
             <span>{w.lastPlayed ? dayTime(w.lastPlayed) : 'Server'}</span>
-          </span>
-        </button>
+          </p>
+        </div>
       ))}
     </div>
   );

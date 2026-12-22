@@ -6,7 +6,7 @@ import type { Choice } from '../filter';
 import { titleSize, versionLine } from '../format';
 import { Select } from '../select';
 import { attempt, go, selectedInstance, useStore } from '../store';
-import { Chunk, Segmented, worldColor } from '../ui';
+import { Chunk, PlusIcon, Segmented, worldColor } from '../ui';
 
 const TYPES: { value: ProjectType; label: string }[] = [
   { value: 'modpack', label: 'Modpacks' },
@@ -194,7 +194,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
           ) : (
             <>
               <p className="mid">{type === 'mod' ? 'You need an instance with a mod loader.' : 'You need an instance first.'}</p>
-              <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => go({ page: 'new' })}>New instance</button>
+              <button type="button" className="btn small" style={{ marginTop: 12 }} onClick={() => go({ page: 'new' })}>New instance<PlusIcon /></button>
             </>
           )}
         </div>
