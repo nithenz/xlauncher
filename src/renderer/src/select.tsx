@@ -17,6 +17,8 @@ interface Props<T extends string> {
   onChange: (value: T) => void;
   /** What a search looks through, like "versions". */
   find?: string;
+  /** The group to open on. A picked choice from another group opens on its own, so it can be seen. */
+  first?: string;
 }
 
 /** A button that opens a list to pick from, with a search when the list is long. Without a label element it needs a label. */
@@ -59,7 +61,7 @@ export function Select<T extends string>({ id, label, hint, className = '', ...l
   );
 }
 
-function Menu<T extends string>({ value, choices, onChange, find, id, label, button, close, onClose }: Props<T> & {
+function Menu<T extends string>({ value, choices, onChange, find, first, id, label, button, close, onClose }: Props<T> & {
   id: string;
   label?: string;
   button: RefObject<HTMLButtonElement | null>;
@@ -67,7 +69,7 @@ function Menu<T extends string>({ value, choices, onChange, find, id, label, but
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('');
+  const [group, setGroup] = useState(() => (first ? (choices.find((c) => c.value === value)?.group ?? first) : ''));
   // Until something else is pointed at, that is the best match, or without a search the picked choice.
   const [at, setAt] = useState<number>();
   const menu = useRef<HTMLDivElement>(null);

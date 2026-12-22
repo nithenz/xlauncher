@@ -104,7 +104,7 @@ export function NewInstance() {
           ) : (
             <>
               <Segmented label="Minecraft version" className="tall mono" value={mc} options={quick.map((v) => ({ value: v, label: v }))} onChange={setMc} />
-              <Select label="Every version" value={mc} choices={every} onChange={setMc} find="versions" hint={!mc || quick.includes(mc) ? 'Another version' : undefined} />
+              <Select label="Every version" value={mc} choices={every} onChange={setMc} find="versions" first="Releases" hint={!mc || quick.includes(mc) ? 'Another version' : undefined} />
             </>
           )}
         </div>
