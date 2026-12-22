@@ -1,9 +1,9 @@
 import { gunzipSync, inflateSync } from 'node:zlib';
 
-export type Nbt = string | number | Buffer | Nbt[] | { [key: string]: Nbt };
+export type Nbt = string | number | bigint | Buffer | Nbt[] | { [key: string]: Nbt };
 export type NbtMap = { [key: string]: Nbt };
 
-/** Reads Minecraft's binary tag format, as used by level.dat and servers.dat. */
+/** Reads Minecraft's binary tag format, as used by level.dat and servers.dat. A whole number too big to be exact otherwise, such as a seed, is a bigint. */
 export function parseNbt(input: Buffer): NbtMap {
   const data = input[0] === 0x1f ? gunzipSync(input) : input[0] === 0x78 ? inflateSync(input) : input;
   let at = 0;
@@ -27,7 +27,10 @@ export function parseNbt(input: Buffer): NbtMap {
       case 1: return data.readInt8(take(1));
       case 2: return data.readInt16BE(take(2));
       case 3: return data.readInt32BE(take(4));
-      case 4: return Number(data.readBigInt64BE(take(8)));
+      case 4: {
+        const long = data.readBigInt64BE(take(8));
+        return Number.isSafeInteger(Number(long)) ? Number(long) : long;
+      }
       case 5: return data.readFloatBE(take(4));
       case 6: return data.readDoubleBE(take(8));
       case 7: return bytes(data.readInt32BE(take(4)));

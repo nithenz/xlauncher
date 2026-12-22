@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
-import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
+import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, World, WorldList, WorldMod, WorldSpot, WorldVisitor } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
@@ -216,42 +216,151 @@ function Content({ instance }: { instance: Instance }) {
 }
 
 function Worlds({ instance, list, reload }: { instance: Instance; list?: WorldList; reload: () => void }) {
-  const running = useStore((s) => phaseOf(s.sessions[instance.id]) !== 'idle');
+  const advanced = useAdvanced();
   const all = [...(list?.worlds ?? []), ...(list?.servers ?? [])];
   return (
-    <main className="grow scroll pad">
-      {all.map((w) => (
-        <section key={`${w.kind}-${w.id}`} className="world">
-          <div className="grow">
-            <h2 className="clip">{w.name}</h2>
-            <p>
-              {w.kind === 'Server' ? `Server at ${w.id}.` : (
-                <>
-                  {w.kind}. {w.lastPlayed ? `Last played ${dayInline(w.lastPlayed)}. ` : ''}
-                  {w.lastBackup ? `Backed up ${dayInline(w.lastBackup)}.` : <span className="warn">No backup yet.</span>}
-                </>
-              )}
-            </p>
-          </div>
-          <div className="actions">
-            {w.kind !== 'Server' && (
-              <button type="button" className="btn tall" disabled={running} title={running ? 'Close the game first, so the copy is complete' : undefined}
-                onClick={() => void attempt(xl.backupWorld(instance.id, w.id)).then((path) => {
-                  if (!path) return;
-                  toast(`${w.name} is backed up.`);
-                  reload();
-                })}>Back up</button>
-            )}
-            {(list?.quickPlay || w.kind === 'Server') && (
-              <button type="button" className="btn pri tall" disabled={running} onClick={() => play(instance.id, w.kind === 'Server' ? { server: w.id } : { world: w.id })}>
-                {w.kind === 'Server' ? 'Join server' : 'Play world'}
-              </button>
-            )}
-          </div>
-        </section>
-      ))}
+    <main className={`grow scroll pad ${advanced ? 'open-worlds' : ''}`}>
+      {all.map((w) => <WorldRow key={`${w.kind}-${w.id}`} instance={instance} world={w} quickPlay={!!list?.quickPlay} reload={reload} />)}
       {list && !all.length && <p className="note">No worlds yet. The ones you create in the game show up here.</p>}
     </main>
+  );
+}
+
+function WorldRow({ instance, world: w, quickPlay, reload }: { instance: Instance; world: World; quickPlay: boolean; reload: () => void }) {
+  const running = useStore((s) => phaseOf(s.sessions[instance.id]) !== 'idle');
+  const [open, setOpen] = useState(false);
+  const details = useId();
+  const server = w.kind === 'Server';
+  // A server keeps its world to itself, so there is nothing to open.
+  const opens = useAdvanced() && !server;
+  const shown = opens && open;
+  return (
+    <>
+      <section className="world">
+        <div className="grow">
+          {opens && (
+            <button type="button" className="opener" aria-label={`Details of ${w.name}`} aria-expanded={open} aria-controls={shown ? details : undefined} onClick={() => setOpen(!open)}>
+              <Chevron />
+            </button>
+          )}
+          <h2 className="clip">{w.name}</h2>
+          <p>
+            {server ? `Server at ${w.id}.` : (
+              <>
+                {w.kind}. {w.lastPlayed ? `Last played ${dayInline(w.lastPlayed)}. ` : ''}
+                {w.lastBackup ? `Backed up ${dayInline(w.lastBackup)}.` : <span className="warn">No backup yet.</span>}
+              </>
+            )}
+          </p>
+        </div>
+        <div className="actions">
+          {!server && (
+            <button type="button" className="btn tall" disabled={running} title={running ? 'Close the game first, so the copy is complete' : undefined}
+              onClick={() => void attempt(xl.backupWorld(instance.id, w.id)).then((path) => {
+                if (!path) return;
+                toast(`${w.name} is backed up.`);
+                reload();
+              })}>Back up</button>
+          )}
+          {(quickPlay || server) && (
+            <button type="button" className="btn pri tall" disabled={running} onClick={() => play(instance.id, server ? { server: w.id } : { world: w.id })}>
+              {server ? 'Join server' : 'Play world'}
+            </button>
+          )}
+        </div>
+      </section>
+      {shown && <div id={details} className="details world-details"><WorldFacts instance={instance} world={w} /></div>}
+    </>
+  );
+}
+
+const PLACES: Record<string, string> = { 'minecraft:overworld': 'the Overworld', 'minecraft:the_nether': 'the Nether', 'minecraft:the_end': 'the End' };
+const spotLabel = (s: WorldSpot) => `${s.x}, ${s.y}, ${s.z} in ${PLACES[s.dimension] ?? s.dimension}`;
+const brandLabel = (brand: string) => (LOADER_NAMES as Record<string, string | undefined>)[brand] ?? brand;
+
+const LOOKUPS = 50;
+
+/** Who has been in a world. Finding a name can take a moment, and until then the UUID is there. */
+function Visitors({ id, world, players }: { id: string; world: string; players: WorldVisitor[] }) {
+  const unknown = players.filter((p) => !p.name).map((p) => p.id).slice(0, LOOKUPS);
+  const [names] = useLoad<Record<string, string>>(async () => (unknown.length ? xl.playerNames(id, world, unknown) : {}), [id, world, unknown.join()]);
+  return (
+    <div className="many">
+      {players.length > 5 && `${players.length} in total: `}
+      {players.map((p, i) => {
+        const time = played(p.played ?? 0);
+        return <Fragment key={p.id}>{i > 0 && ', '}<span title={p.id}>{p.name ?? names?.[p.id] ?? p.id}{time && ` (${time})`}</span></Fragment>;
+      })}
+    </div>
+  );
+}
+
+/** Copied the way it is shown, with a line for each mod. */
+function WorldMods({ mods }: { mods: WorldMod[] }) {
+  const text = mods.map((m) => [m.id, m.version].filter(Boolean).join(' ')).join('\n');
+  return (
+    <>
+      <div className="between">
+        <span>{mods.length} {mods.some((m) => m.version) ? 'in the last session' : 'known by what they added'}</span>
+        <button type="button" className="quiet tiny" aria-label="Copy mods" onClick={() => void attempt(xl.copyText(text).then(() => toast('Mods copied.')))}>Copy</button>
+      </div>
+      <ul className="many lines">
+        {mods.map((m) => <li key={m.id}>{m.id}{m.version && <> <span className="dim">{m.version}</span></>}</li>)}
+      </ul>
+    </>
+  );
+}
+
+/** Reads the save only once this is on screen, and again after the world was played. */
+function WorldFacts({ instance, world: w }: { instance: Instance; world: World }) {
+  const when = [instance.id, w.id, w.lastPlayed];
+  const [more] = useLoad(() => xl.worldDetails(instance.id, w.id), when);
+  // A big world takes a moment to measure. The rest doesn't wait for it.
+  const [size] = useLoad(() => xl.worldSize(instance.id, w.id), when);
+  const [chunks] = useLoad(() => xl.worldChunks(instance.id, w.id), when);
+  if (!more) return null;
+  const { seed, player, mods } = more;
+  const time = player?.played ?? more.age;
+  const columns: [label: string, value: ReactNode][][] = [
+    [
+      ['Seed', seed && (
+        <div className="path">
+          <span className="grow mono selectable">{seed}</span>
+          <button type="button" className="quiet tiny" aria-label="Copy seed" onClick={() => void attempt(xl.copyText(seed).then(() => toast('Seed copied.')))}>Copy</button>
+        </div>
+      )],
+      ['Minecraft', more.version],
+      ['Played with', more.brands.map(brandLabel).join(', ')],
+      ['Difficulty', more.difficulty && `${more.difficulty[0]!.toUpperCase()}${more.difficulty.slice(1)}${more.locked ? ', locked' : ''}`],
+      ['Cheats', more.cheats === undefined ? '' : more.cheats ? 'On' : 'Off'],
+      ['Size on disk', size === undefined ? 'Measuring' : bytes(size)],
+    ],
+    [
+      ['Spawn', more.spawn && spotLabel(more.spawn)],
+      ['Player at', player?.position && spotLabel(player.position)],
+      ['Level', player?.level?.toString()],
+      ['Deaths', player?.deaths?.toString()],
+      ['Play time', time === undefined ? '' : played(time) || 'Under a minute'],
+      ['Saved chunks', !chunks ? 'Counting' : chunks.length > 0 && (
+        <div className="many">{chunks.map((c) => `${c.count.toLocaleString('en-GB')} in ${PLACES[c.dimension] ?? c.dimension}`).join(', ')}</div>
+      )],
+    ],
+    [
+      ['Players', more.players.length > 0 && <Visitors id={instance.id} world={w.id} players={more.players} />],
+      ['Mods', mods.length > 0 && <WorldMods mods={mods} />],
+      ['Datapacks', more.packs.length > 0 && <div className="many">{more.packs.join(', ')}</div>],
+      ['Folder', <PathLine name="World folder" path={more.path} short open={{ label: 'Open', run: () => xl.showWorld(instance.id, w.id) }} />],
+    ],
+  ];
+  return (
+    <>
+      {!more.readable && <p className="warn">Its level.dat is damaged, so most details are missing. Minecraft usually keeps an older copy next to it, named level.dat_old.</p>}
+      {columns.map((facts, i) => (
+        <dl key={i} className="facts">
+          {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className="selectable">{value}</dd></Fragment>)}
+        </dl>
+      ))}
+    </>
   );
 }
 

@@ -53,12 +53,12 @@ export function useEscape(run: () => void) {
   });
 }
 
-/** A path with its last part standing out, a button to copy it and one to get there. */
-export function PathLine({ name, path, missing, open }: { name: string; path: string; missing?: boolean; open?: { label: string; run: () => Promise<void> } }) {
+/** A path with its last part standing out, a button to copy it and one to get there. The short form shows only the last part, and still copies all of it. */
+export function PathLine({ name, path, short, missing, open }: { name: string; path: string; short?: boolean; missing?: boolean; open?: { label: string; run: () => Promise<void> } }) {
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
   return (
     <div className="path">
-      <span className="grow mono selectable"><span>{path.slice(0, cut)}</span>{path.slice(cut)}</span>
+      <span className="grow mono selectable" title={short ? path : undefined}>{!short && <span>{path.slice(0, cut)}</span>}{path.slice(cut)}</span>
       {missing && <span className="dim">Not there yet</span>}
       <button type="button" className="quiet tiny" aria-label={`Copy path: ${name}`} onClick={() => void attempt(xl.copyText(path).then(() => toast('Path copied.')))}>Copy</button>
       {open && (

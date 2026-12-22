@@ -362,6 +362,18 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .world { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-height: 104px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .world h2 { font-size: 28px; line-height: 1.15; letter-spacing: -.04em; }
 .world p { margin-top: 6px; font-size: 15px; color: var(--mid); }
+/* The arrow has its own place on the left, so every name and line starts at the same spot, a server's too. */
+.open-worlds { --in: 24px; }
+.open-worlds .world > .grow { position: relative; padding-left: var(--in); }
+/* Bigger than the arrow it shows, so it is easy to hit, and as tall as the name next to it. */
+.world .opener { position: absolute; top: 0; left: -11px; justify-content: center; width: 32px; height: 32px; }
+.world .opener:hover svg { color: var(--fg); }
+.world:has([aria-expanded='true']) { border-bottom-color: transparent; }
+.world-details { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 0 48px; padding: 0 0 20px var(--in); border-bottom: 1px solid var(--line); }
+.world-details > :is(p, :last-child) { grid-column: 1 / -1; }
+.world-details > p { padding-bottom: 12px; }
+.many { max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
+.lines { max-height: 264px; margin: 8px 0 0; padding: 0; list-style: none; line-height: 22px; }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 20px 24px; }
 .shots button { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r2); }
 .shots img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--raise); }
@@ -508,7 +520,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .details .facts { max-width: none; grid-template-columns: 124px minmax(0, 1fr); border-bottom: 0; font-size: 13px; }
 .details .facts > * { min-height: 33px; }
 .details .path { align-items: flex-start; }
-.details .path > button { margin-block: -7px; }
+.details :is(.path, .between) > button { margin-block: -7px; }
 
 /* First run */
 .welcome { flex: 1; min-height: 0; display: flex; }
