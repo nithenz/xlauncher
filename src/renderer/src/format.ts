@@ -38,9 +38,9 @@ export function bytes(n: number): string {
   return n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
-/** Big display type that steps down for long names. */
+/** Big display type that steps down for long names, and once more in the compact interface. */
 export const titleSize = (name: string, max: number) =>
-  Math.round(max * (name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48));
+  `calc(${Math.round(max * (name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48))}px * var(--title))`;
 
 export const versionLine = (i: Pick<Instance, 'mc' | 'loader'>) => `${i.mc} ${LOADER_NAMES[i.loader]}`;
 

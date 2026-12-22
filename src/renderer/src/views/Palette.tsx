@@ -68,7 +68,7 @@ export function Palette() {
               e.stopPropagation();
             }}
           />
-          <button type="button" className="btn tiny" style={{ height: 32 }} onClick={close} tabIndex={-1}>esc</button>
+          <button type="button" className="btn tiny" onClick={close} tabIndex={-1}>esc</button>
         </header>
         <div id="xl-found" role="listbox" aria-label="Results">
           {commands.map((_, n) => option(entries[n]!, n))}

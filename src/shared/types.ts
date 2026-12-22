@@ -57,6 +57,8 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   accent: 'mono' | 'lime' | 'orange' | 'blue';
   corners: 'squared' | 'rounded';
+  /** Draws text, controls and pictures a little smaller. */
+  compact: boolean;
   view: 'world' | 'grid';
   /** Whether the narrow bar along the bottom of the window is shown. */
   statusBar: boolean;

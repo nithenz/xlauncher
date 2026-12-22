@@ -66,7 +66,11 @@ export function Settings() {
               <Segmented label="Corners" className="small" value={settings.corners} onChange={(corners) => saveSettings({ corners })}
                 options={[{ value: 'squared', label: 'Squared' }, { value: 'rounded', label: 'Rounded' }]} />
             </div>
-            <div className="pair" style={{ minHeight: 38 }}>
+            <div className="pair">
+              <span>Compact interface</span>
+              <Switch label="Compact interface" on={settings.compact} onChange={(compact) => saveSettings({ compact })} />
+            </div>
+            <div className="pair">
               <span>Bottom bar</span>
               <Switch label="Bottom bar" on={settings.statusBar} onChange={(statusBar) => saveSettings({ statusBar })} />
             </div>
@@ -90,7 +94,7 @@ export function Settings() {
               <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setSigningIn(true)}>Add account</button>
             )}
           </section>
-          <p className="dim" style={{ marginTop: 'auto', fontSize: 13 }}>XLauncher {version}. Not affiliated with Mojang or Microsoft.</p>
+          <p className="dim fine" style={{ marginTop: 'auto' }}>XLauncher {version}. Not affiliated with Mojang or Microsoft.</p>
         </div>
 
         <div className="settings-right">
@@ -116,7 +120,7 @@ export function Settings() {
                       <td className="mono clip" title={r.build}>{r.build}</td>
                       <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
                       <td>{usedBy(r)}</td>
-                      <td className="end"><button type="button" className="quiet" style={{ height: 32, padding: '0 8px', fontSize: 13 }} aria-label={`Remove Java ${r.major}`} onClick={() => void attempt(xl.removeRuntime(r.id)).then(reload)}>Remove</button></td>
+                      <td className="end"><button type="button" className="quiet tiny" aria-label={`Remove Java ${r.major}`} onClick={() => void attempt(xl.removeRuntime(r.id)).then(reload)}>Remove</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -126,7 +130,7 @@ export function Settings() {
           <section><Memory id="set-ram" label="Memory for new instances" heading value={settings.ram} onChange={(ram) => saveSettings({ ram })} /></section>
           <section>
             <h2><label htmlFor="set-jvm">JVM arguments</label></h2>
-            <input id="set-jvm" className="field mono" style={{ fontSize: 13 }} spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
+            <input id="set-jvm" className="field mono fine" spellCheck={false} placeholder="Leave empty for Minecraft's own settings" value={jvm}
               onChange={(e) => setJvm(e.target.value)} onBlur={() => jvm !== settings.jvmArgs && saveSettings({ jvmArgs: jvm.trim() })} />
           </section>
           <section>
@@ -144,7 +148,7 @@ export function Settings() {
           <section>
             <h2>Game folder</h2>
             <div className="pair">
-              <span className="mono clip selectable" style={{ fontSize: 13 }} title={gameDirLabel}>{gameDirLabel}</span>
+              <span className="mono clip selectable fine" title={gameDirLabel}>{gameDirLabel}</span>
               <button type="button" className="btn" onClick={() => void attempt(xl.chooseGameDir())}>Change</button>
             </div>
           </section>
