@@ -42,6 +42,7 @@
   .home .glyph { width: 18px; height: 18px; }
   .titlebar nav { height: 44px; }
   .search { width: 280px; height: 30px; font-size: 12px; }
+  .gear { width: 30px; height: 30px; }
   .who { height: 30px; }
   .who .face { width: 20px; height: 20px; }
 
@@ -69,6 +70,10 @@
   .building > div { font-size: 12px; }
   .building .pct { font-size: 17px; }
   .cells span { height: 12px; }
+  .stage:has(> .stage-foot) .stage-art { width: min(530px, 55%); }
+  .library-themes > span { font-size: 12px; }
+  .library-themes button { height: 32px; font-size: 12px; }
+  .library-themes img { width: 22px; height: 22px; }
   .live-panel .clock { font-size: 27px; }
   .empty > img { width: min(400px, 40%); }
   .empty h1 { font-size: 48px; }
@@ -161,8 +166,6 @@
   .swatch { height: 60px; }
   .swatch i { height: 8px; }
   .pair:has(> .switch) { min-height: 32px; }
-  .accents button { width: 32px; height: 32px; }
-  .accents span { width: 16px; height: 16px; }
   .person { min-height: 52px; }
   .person .face { width: 32px; height: 32px; }
   .person p { font-size: 14px; }

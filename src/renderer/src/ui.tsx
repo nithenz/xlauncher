@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import type { Account, Instance, SignInEvent } from '@shared/types';
+import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
 import { chunkUrl, sceneColor, type Picture } from './chunk';
 import { attempt, closeDialog, installing, leaveField, phaseOf, play, stop, toast, useStore } from './store';
@@ -14,7 +14,7 @@ export const Chevron = () => (
 );
 
 /** Gives an element the color of a world, or gray for the blank one. Use it with the class in-world. */
-export const worldColor = (scene: Picture) => ({ '--world': scene === 'blank' ? 'var(--dim)' : sceneColor(scene) }) as CSSProperties;
+export const worldColor = (scene: Scene | 'blank') => ({ '--world': scene === 'blank' ? 'var(--dim)' : sceneColor(scene) }) as CSSProperties;
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
 
@@ -50,12 +50,12 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefi
   return [value, useCallback(() => setRound((n) => n + 1), [])];
 }
 
-/** Runs something on Escape, unless what is open on top or has the focus uses the key itself. */
+/** Runs something on Escape, unless what is open on top or has the focus uses the key itself. Holding the key down does it only once. */
 export function useEscape(run: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || s.palette || s.dialog) return;
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || s.palette || s.dialog) return;
       leaveField();
       run();
     };
@@ -162,7 +162,8 @@ export function Memory({ id, label, value, onChange, heading }: { id: string; la
   );
 }
 
-export function PlayButton({ instance, compact }: { instance: Instance; compact?: boolean }) {
+/** Named says which instance it is for, where nothing else does. */
+export function PlayButton({ instance, compact, named }: { instance: Instance; compact?: boolean; named?: boolean }) {
   const session = useStore((s) => s.sessions[instance.id]);
   const job = useStore((s) => installing(s.jobs, instance.id));
   const phase = phaseOf(session);
@@ -173,7 +174,7 @@ export function PlayButton({ instance, compact }: { instance: Instance; compact?
       type="button" className={`play ${compact ? 'compact' : ''} ${phase === 'running' ? 'stop' : ''}`} disabled={!!job || phase === 'launching'}
       onClick={() => (phase === 'running' ? stop(instance.id) : play(instance.id))}
     >
-      <span>{label}</span>
+      <span className="clip">{label}{named && ` ${instance.name}`}</span>
       {pct !== undefined ? <span className="mono">{pct}%</span> : phase === 'running' ? <StopFilledIcon /> : <PlayFilledIcon />}
     </button>
   );
@@ -211,6 +212,10 @@ export const ArrowIcon = ({ size = 16 }: { size?: number }) => (
 
 export const PlusIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
+);
+
+export const SettingsIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg>
 );
 
 export const SortIcon = ({ size = 16 }: { size?: number }) => (

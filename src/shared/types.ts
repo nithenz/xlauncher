@@ -15,6 +15,10 @@ export const SCENES = [
 ] as const;
 export type Scene = (typeof SCENES)[number];
 
+/** What the library looks like with no instance selected, and the colors that go with it. 'worlds' shows the worlds that were played last. */
+export const LIBRARY_THEMES = ['worlds', 'end', 'nether', 'overworld'] as const;
+export type LibraryTheme = (typeof LIBRARY_THEMES)[number];
+
 export type WindowSize = 'default' | 'fullscreen' | `${number}x${number}`;
 
 export interface Instance {
@@ -64,12 +68,13 @@ export interface Settings {
   /** 'advanced' adds paths and technical details to what 'default' shows. */
   mode: 'default' | 'advanced';
   theme: 'system' | 'light' | 'dark';
-  /** 'world' takes the color of the world you are looking at. */
-  accent: 'world' | 'mono' | 'lime' | 'orange' | 'blue';
+  /** Takes the color of the instance you are looking at. Without it, the colors are always those of the library's theme. */
+  adaptiveColors: boolean;
   corners: 'squared' | 'rounded';
   /** Draws text, controls and pictures a little smaller. */
   compact: boolean;
   view: 'world' | 'grid';
+  libraryTheme: LibraryTheme;
   /** What the library orders the instances by. */
   sort: 'played' | 'created' | 'opened' | 'version';
   /** What the library divides the instances by. */

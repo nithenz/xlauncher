@@ -1,7 +1,10 @@
 import type { Scene } from '@shared/types';
 
+/** The worlds that only a theme of the library shows. An instance can't have them. */
+export type Backdrop = 'endcity' | 'endisles' | 'fortress' | 'warped';
+
 /** A world, or the plain gray block that stands in until it is known which one to show. */
-export type Picture = Scene | 'blank';
+export type Picture = Scene | Backdrop | 'blank';
 
 type Voxel = [x: number, y: number, z: number, material: number];
 
@@ -54,6 +57,20 @@ function draw(scene: Picture): string {
     }
     set(x, y, z + h + 2, cap);
   };
+  /** A piece of land that floats, thickest in the middle. */
+  const isle = (cx: number, cy: number, r: number, z0: number, d: number) => {
+    for (let x = -2; x < N + 3; x++) for (let y = -2; y < N + 3; y++) {
+      const q = Math.hypot(x - cx, y - cy) + rnd(x, y, 6) * 1.3; if (q > r) continue;
+      top[x + ',' + y] = z0;
+      for (let k = 0; k <= Math.round((r - q) * d); k++) set(x, y, z0 - k, k === 0 ? 0 : k < 3 ? 1 : 2);
+    }
+  };
+  const chorus = (x: number, y: number, h: number) => {
+    const z = at(x, y); box(x, y, z, x, y, z + h, 5); box(x, y - 1, z + h - 1, x, y - 1, z + h + 1, 5); box(x + 1, y, z + 2, x + 1, y, z + 3, 5);
+    set(x, y - 1, z + h + 2, 6); set(x + 1, y, z + 4, 6);
+  };
+  /** A mushroom with a flat cap. The red ones get white spots. */
+  const cap = (x: number, y: number, h: number, r: number, m: number) => { const z = at(x, y); box(x, y, z, x, y, z + h, 4); for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if (Math.abs(i) === r && Math.abs(j) === r) continue; const e = Math.max(Math.abs(i), Math.abs(j)) === r; if (e) { set(x + i, y + j, z + h, m); set(x + i, y + j, z + h - 1, m); } else set(x + i, y + j, z + h + 1, m); if (m === 3 && rnd(i + x, j + y, 8) > 0.74) set(x + i, y + j, e ? z + h : z + h + 1, 7); } };
   let c: string[];
   if (scene === 'blank') {
     c = ['#a3a5a9', '#85878b', '#6d6f73'];
@@ -67,13 +84,6 @@ function draw(scene: Picture): string {
     box(8, 5, 14, 9, 6, 19, 6); box(8, 5, 20, 9, 6, 20, 5); set(7, 5, 22, 7); box(6, 4, 23, 7, 5, 23, 7); box(4, 3, 24, 6, 4, 25, 7);
   } else if (scene === 'sky') {
     c = ['#79b84e', '#8d6240', '#7d8085', '#4a9be0', '#64472b', '#4b8c3c', '#e5b640', '#dfe3e6'];
-    const isle = (cx: number, cy: number, r: number, z0: number, d: number) => {
-      for (let x = -2; x < N + 3; x++) for (let y = -2; y < N + 3; y++) {
-        const q = Math.hypot(x - cx, y - cy) + rnd(x, y, 6) * 1.3; if (q > r) continue;
-        top[x + ',' + y] = z0;
-        for (let k = 0; k <= Math.round((r - q) * d); k++) set(x, y, z0 - k, k === 0 ? 0 : k < 3 ? 1 : 2);
-      }
-    };
     isle(6.5, 6.5, 6.6, 11, 1.5); isle(14, 3, 2.8, 15, 1.4); isle(3, 15, 2.6, 7, 1.4);
     tree(5, 5, 6, 4, 5); box(9, 6, 12, 10, 6, 12, 6); box(7, 9, 11, 8, 10, 11, 3); box(8, 11, 4, 8, 11, 11, 3);
     tree(14, 3, 3, 4, 5); set(3, 15, 8, 7);
@@ -103,7 +113,7 @@ function draw(scene: Picture): string {
     land((x, y) => 4 + Math.floor(noise(x, y, 31, 6) * 3.4), 0, 1, 2, null);
     const pillar = (x: number, y: number, h: number) => { box(x, y, 4, x + 2, y + 2, h, 3); box(x + 1, y + 1, h + 1, x + 1, y + 1, h + 1, 7); set(x + 1, y + 1, h + 2, 4); set(x + 1, y + 1, h + 3, 6); };
     pillar(2, 2, 19); pillar(9, 1, 14); pillar(1, 10, 12);
-    [[12, 9, 5], [8, 13, 4], [7, 7, 4]].forEach(([x = 0, y = 0, h = 0]) => { const z = at(x, y); box(x, y, z, x, y, z + h, 5); box(x, y - 1, z + h - 1, x, y - 1, z + h + 1, 5); box(x + 1, y, z + 2, x + 1, y, z + 3, 5); set(x, y - 1, z + h + 2, 6); set(x + 1, y, z + 4, 6); });
+    chorus(12, 9, 5); chorus(8, 13, 4); chorus(7, 7, 4);
   } else if (scene === 'desert') {
     c = ['#ecd899', '#d6bd7c', '#b99a5f', '#3f9bd8', '#4f9148', '#f3e6bd', '#7a5632', '#e27a3a'];
     land((x, y) => 4 + Math.floor(noise(x, y, 44, 6) * 2.6), 0, 1, 2, null);
@@ -132,7 +142,6 @@ function draw(scene: Picture): string {
     c = ['#8d7a93', '#7d5a41', '#7b7e83', '#cf3f3a', '#efe6d6', '#a87850', '#3f86cf', '#f6f3ee'];
     land((x, y) => Math.max(2, Math.round(9 - Math.hypot(x - 7, y - 7) * 0.62 + noise(x, y, 71, 3) * 1.4)), 0, 1, 2, null);
     pool(4, 6);
-    const cap = (x: number, y: number, h: number, r: number, m: number) => { const z = at(x, y); box(x, y, z, x, y, z + h, 4); for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if (Math.abs(i) === r && Math.abs(j) === r) continue; const e = Math.max(Math.abs(i), Math.abs(j)) === r; if (e) { set(x + i, y + j, z + h, m); set(x + i, y + j, z + h - 1, m); } else set(x + i, y + j, z + h + 1, m); if (m === 3 && rnd(i + x, j + y, 8) > 0.74) set(x + i, y + j, e ? z + h : z + h + 1, 7); } };
     cap(5, 5, 8, 3, 3); cap(11, 4, 5, 2, 5); cap(4, 11, 4, 2, 3); cap(10, 10, 2, 1, 3); 
   } else if (scene === 'city') {
     c = ['#5c6169', '#3c4047', '#2a2d33', '#c9ced6', '#7f9fc4', '#ffd166', '#5b8f4a', '#e25c4a'];
@@ -158,6 +167,45 @@ function draw(scene: Picture): string {
     vox.forEach((v) => { if (v[3] === 6 && rnd(v[0] * 5 + v[2], v[1] * 3 - v[2], 7) > 0.8) v[3] = 5; });
     tree(2, 2, 13, 4, 5); tree(13, 2, 8, 4, 5); tree(2, 14, 6, 4, 5);
     box(8, 13, 4, 8, 13, 8, 3); box(8, 14, 4, 9, 15, 5, 3);
+  } else if (scene === 'endcity') {
+    c = ['#e6e6b4', '#cfcf98', '#b3b283', '#c79ccb', '#93649b', '#e667e0', '#f6f1ff', '#3b2c52'];
+    isle(8, 8, 7.6, 5, 0.9);
+    /** A room of a city: wider than the shaft below it, with a window on each side and a roof in two steps. */
+    const room = (x0: number, y0: number, x1: number, y1: number, z: number, h: number) => {
+      box(x0, y0, z, x1, y1, z, 4); box(x0, y0, z + 1, x1, y1, z + h, 3); box(x0, y0, z + h + 1, x1, y1, z + h + 1, 4); box(x0 + 1, y0 + 1, z + h + 2, x1 - 1, y1 - 1, z + h + 2, 4);
+      for (let k = 2; k <= h - 1; k++) { box(x1, y0 + 2, z + k, x1, y1 - 2, z + k, 5); box(x0 + 2, y1, z + k, x1 - 2, y1, z + k, 5); }
+    };
+    box(3, 3, 6, 6, 6, 10, 4); room(2, 2, 7, 7, 11, 4); box(4, 4, 18, 5, 5, 22, 4); room(3, 3, 6, 6, 23, 3); box(4, 4, 29, 4, 4, 31, 6);
+    box(11, 3, 6, 13, 5, 8, 4); room(10, 2, 14, 6, 9, 3); set(12, 4, 15, 6);
+    box(8, 4, 11, 9, 4, 11, 4);
+    [[12, 10], [9, 13], [13, 12], [4, 12], [3, 10]].forEach(([x = 0, y = 0]) => box(x, y, at(x, y), x, y, at(x, y) + 1, 6));
+  } else if (scene === 'endisles') {
+    c = ['#e6e6b4', '#cfcf98', '#b3b283', '#2d2440', '#e667e0', '#9a6fa0', '#f6f1ff', '#574a70'];
+    isle(5.5, 5.5, 5.6, 10, 1.4); isle(13.5, 4, 2.9, 15, 1.3); isle(11.5, 12.5, 3.8, 5, 1.3); isle(2.5, 14, 2.4, 13, 1.2);
+    chorus(5, 4, 7); chorus(8, 6, 4); chorus(3, 8, 3); chorus(12, 12, 5); chorus(10, 14, 3); chorus(14, 4, 3);
+    // The way back: a block of the void, held in the rock nothing breaks.
+    const g = at(2, 14) + 2; box(2, 14, g - 2, 2, 14, g - 1, 3); set(2, 14, g, 4); box(2, 14, g + 1, 2, 14, g + 2, 3); set(1, 14, g, 3); set(2, 13, g, 3);
+  } else if (scene === 'fortress') {
+    c = ['#a03338', '#74262b', '#47343c', '#ff8b2c', '#ffd56b', '#522833', '#381a23', '#6d3743'];
+    // A lake of lava between two shores, the far one higher.
+    land((x, y) => (y < 4 ? 9 : y > 12 ? 6 : 2) + Math.floor(noise(x, y, 27, 4) * 2.2), 0, 1, 2, 3);
+    pool(5, 3);
+    // A bridge from shore to shore, on two legs that stand in the lava.
+    box(6, 0, 12, 9, 15, 12, 5);
+    for (let y = 0; y < 16; y += 2) { set(6, y, 13, 6); set(9, y, 13, 6); }
+    [6, 10].forEach((y) => { box(6, y, 1, 9, y, 10, 6); box(6, y - 1, 11, 9, y + 1, 11, 6); });
+    // The tower on the far shore, with a light in it.
+    box(5, 0, 13, 10, 3, 18, 7); box(5, 0, 19, 10, 3, 19, 5); [[5, 0], [10, 0], [5, 3], [10, 3], [7, 3], [8, 3]].forEach(([x = 0, y = 0]) => set(x, y, 20, 6));
+    box(7, 3, 13, 8, 3, 15, 6); box(10, 1, 15, 10, 2, 16, 4);
+    [[2, 14], [13, 13], [12, 2], [2, 2]].forEach(([x = 0, y = 0]) => set(x, y, at(x, y), 4));
+  } else if (scene === 'warped') {
+    c = ['#1a8f8a', '#74262b', '#47343c', '#ff8b2c', '#4b3566', '#18b79c', '#ffd56b', '#0f7482'];
+    land((x, y) => 4 + Math.floor(noise(x, y, 57, 5) * 3.4) + (x < 5 && y < 5 ? 2 : 0), 0, 1, 2, 3);
+    cap(4, 4, 9, 3, 5); cap(11, 3, 6, 2, 5); cap(4, 12, 5, 2, 5); cap(11, 10, 3, 1, 5);
+    vox.forEach((v) => { if (v[3] === 5 && rnd(v[0] * 3 + v[2], v[1] - v[2] * 2, 6) > 0.7) v[3] = 7; });
+    // The lights that grow under the caps.
+    [[5, 4, 9], [4, 6, 9], [12, 3, 6], [4, 13, 5]].forEach(([x = 0, y = 0, h = 0]) => set(x, y, at(x - (x > 4 ? 1 : 0), y) + h - 2, 6));
+    [[13, 9], [9, 13], [8, 8], [14, 14], [14, 6]].forEach(([x = 0, y = 0]) => set(x, y, at(x, y), 5));
   } else {
     c = ['#78b850', '#8c6241', '#7f8286', '#4395dd', '#61452a', '#43853a', '#f0c64c', '#ece7da'];
     land((x, y) => 4 + Math.floor(noise(x, y, 7, 6) * 4.2) + Math.floor(Math.max(0, 5 - x * 0.7 - y * 0.35)), 0, 1, 2, 7);

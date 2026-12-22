@@ -1,22 +1,18 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
-import { JAVA_RECHECK, type Instance, type Runtime, type Settings as SettingsType } from '@shared/types';
+import { JAVA_RECHECK, LIBRARY_THEMES, type Instance, type Runtime, type Settings as SettingsType } from '@shared/types';
 import { xl } from '../api';
-import { sceneColor } from '../chunk';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
-import { WindowSizeSelect } from '../select';
+import { Select, WindowSizeSelect } from '../select';
+import { knownTheme, LIBRARY_LOOKS } from '../themes';
 import { Chevron, Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad, useOpenFolder } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
   ['system', 'System', K, k, W, w], ['light', 'Light', W, w, W, W], ['dark', 'Dark', K, k, K, K],
 ];
-const WORLDS = `conic-gradient(${(['cherry', 'nether', 'city', 'meadow', 'sky', 'geode', 'cherry'] as const).map(sceneColor).join(', ')})`;
-const ACCENTS: [SettingsType['accent'], string, string, string][] = [
-  ['world', 'Color of the world', WORLDS, WORLDS],
-  ['mono', 'Black and white', 'var(--inv)', 'var(--inv)'], ['lime', 'Lime', '#c6f24e', '#3d6b00'],
-  ['orange', 'Orange', '#ff8a3d', '#b84a00'], ['blue', 'Blue', '#6aa5ff', '#0b57d0'],
-];
+
+const LIBRARY_CHOICES = LIBRARY_THEMES.map((id) => ({ value: id, label: LIBRARY_LOOKS[id].name }));
 
 /** The list from the last visit, so the next one starts with it and not with an empty space. */
 let lastRuntimes: Runtime[] | undefined;
@@ -68,7 +64,6 @@ export function Settings() {
   const [allRuntimes, setAllRuntimes] = useState(false);
   const [jvm, setJvm] = useState(settings.jvmArgs);
   const [game, setGame] = useState(settings.gameArgs);
-  const light = document.documentElement.dataset.theme === 'light';
   const bar = platform === 'darwin' ? 'menu bar' : 'tray';
 
   const users = (r: Runtime) => {
@@ -102,14 +97,15 @@ export function Settings() {
               ))}
             </div>
             <div className="pair">
-              <span id="accent">Accent</span>
-              <div className="accents" role="group" aria-labelledby="accent">
-                {ACCENTS.map(([id, label, dark, bright]) => (
-                  <button key={id} type="button" aria-label={label} title={label} aria-pressed={settings.accent === id} onClick={() => saveSettings({ accent: id })}>
-                    <span style={{ background: light ? bright : dark }} />
-                  </button>
-                ))}
+              <label htmlFor="set-library">Library theme</label>
+              <Select id="set-library" className="small" value={knownTheme(settings.libraryTheme)} choices={LIBRARY_CHOICES} onChange={(libraryTheme) => saveSettings({ libraryTheme })} />
+            </div>
+            <div className="pair">
+              <div>
+                <span>Adaptive colors</span>
+                <p className="mid fine">Takes the color of the instance you select.</p>
               </div>
+              <Switch label="Adaptive colors" on={settings.adaptiveColors} onChange={(adaptiveColors) => saveSettings({ adaptiveColors })} />
             </div>
             <div className="pair">
               <span>Corners</span>
