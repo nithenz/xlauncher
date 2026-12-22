@@ -6,6 +6,7 @@ import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '..
 import { attempt, go, installing, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
 import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
+import { Libraries } from './Libraries';
 import { LogFind } from './LogFind';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
@@ -44,7 +45,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
         </div>
       </div>
       <div className="tabs" role="group" aria-label="Instance sections">
-        {(advanced ? [...TABS, 'Paths' as const] : TABS).map((t) => (
+        {(advanced ? [...TABS, 'Libraries' as const, 'Paths' as const] : TABS).map((t) => (
           <button key={t} type="button" aria-pressed={t === tab} onClick={() => go({ page: 'instance', id, tab: t })}>
             {t}{counts[t] !== undefined && <span className="mono">{counts[t]}</span>}
           </button>
@@ -56,6 +57,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
       {tab === 'Screenshots' && <Shots id={id} shots={shots} />}
       {tab === 'Console' && <Console id={id} />}
       {tab === 'Options' && <Options instance={instance} />}
+      {tab === 'Libraries' && <Libraries key={id} instance={instance} />}
       {tab === 'Paths' && <Paths id={id} paths={paths} />}
     </div>
   );
