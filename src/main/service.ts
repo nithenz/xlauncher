@@ -42,6 +42,7 @@ const DEFAULTS: Settings = {
   compact: false,
   view: 'world',
   sort: 'played',
+  starredVersions: [],
   statusBar: false,
   ram: 4,
   jvmArgs: '',
@@ -397,7 +398,10 @@ export class Service {
     }),
 
     setSettings: async (patch) => {
-      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => k in DEFAULTS && typeof v === typeof DEFAULTS[k as keyof Settings]));
+      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => {
+        const usual = DEFAULTS[k as keyof Settings];
+        return k in DEFAULTS && typeof v === typeof usual && Array.isArray(v) === Array.isArray(usual);
+      }));
       this.settings = { ...this.settings, ...known };
       await this.saveConfig();
       this.settingsChanged(this.settings);

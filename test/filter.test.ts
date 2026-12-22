@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterChoices, type Choice } from '../src/renderer/src/filter';
+import { filterChoices, starredPart, type Choice } from '../src/renderer/src/filter';
 
 const version = (group: string) => (id: string): Choice => ({ value: id, label: id, group });
 const versions = [
@@ -40,5 +40,15 @@ describe('filtering choices', () => {
     expect(found('creek 1.21', worlds)).toEqual(['a']);
     expect(found('creek forge', worlds)).toEqual([]);
     expect(found('yesterday', worlds)).toEqual([]);
+  });
+});
+
+describe('starred choices', () => {
+  it('are a part of their own, in the order of the list and not of starring', () => {
+    const starred = starredPart(versions, ['b1.7.3', '1.20.1', '1.21.11', 'gone']);
+    expect(starred.map((c) => [c.value, c.group, c.part])).toEqual([
+      ['1.21.11', 'Releases', 'Starred'], ['1.20.1', 'Releases', 'Starred'], ['b1.7.3', 'Beta and alpha', 'Starred'],
+    ]);
+    expect(starredPart(versions, [])).toEqual([]);
   });
 });
