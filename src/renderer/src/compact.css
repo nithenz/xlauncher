@@ -74,7 +74,6 @@
   /* Library, grid */
   .bar { min-height: 52px; }
   .bar h1 { font-size: 17px; }
-  .bar h1 .mono { font-size: 13px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .tile > :first-child { max-width: 176px; }
   .tile b { font-size: 15px; }

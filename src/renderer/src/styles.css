@@ -128,6 +128,8 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .quiet.small { height: 36px; font-size: 13px; }
 .quiet.tiny { height: 32px; padding: 0 8px; font-size: 13px; }
 .quiet.icon { justify-content: center; width: 32px; padding: 0; }
+.quiet.icon svg { opacity: .65; transition: opacity .15s; }
+.quiet.icon:is(:hover, :focus-visible, [aria-expanded='true']) svg { opacity: 1; }
 .quiet:hover:not(:disabled), .quiet[aria-expanded='true'] { background: var(--raise); color: var(--fg); }
 .quiet:disabled { color: var(--dim); opacity: .55; }
 .quiet.accent, .quiet.accent:hover:not(:disabled) { color: var(--acc); }
@@ -227,7 +229,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .instances > header { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 0 20px; }
 .instances h2 { font-size: 14px; font-weight: 500; }
 .instances header .quiet { gap: 4px; }
-.instances header .quiet:last-child { margin-left: auto; }
+.instances header .quiet:last-child, .bar > :last-child { margin-left: auto; }
+.count { margin-left: .3em; }
 .instances > footer { flex: none; display: flex; align-items: center; height: 64px; padding: 0 20px; border-top: 1px solid var(--line); }
 .instances footer .seg { flex: 1; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; height: 60px; padding: 0 20px; color: var(--mid); transition: background-color .15s, color .15s; }
@@ -281,9 +284,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Library, grid */
-.bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 20px; border-bottom: 1px solid var(--line); }
-.bar h1 { flex: 1; font-size: 20px; letter-spacing: -.03em; }
-.bar h1 .mono { font-size: 15px; }
+.bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 20px; letter-spacing: -.03em; }
 .column { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); }
 .tile { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 24px 20px 18px; box-shadow: 1px 1px 0 var(--line); transition: background-color .15s; }

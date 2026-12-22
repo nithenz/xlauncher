@@ -22,7 +22,7 @@ const ViewSwitch = () => {
 };
 
 const ORDERS: Choice<Settings['sort']>[] = [
-  { value: 'played', label: 'Last played' },
+  { value: 'played', label: 'Last played (default)' },
   { value: 'created', label: 'Last created' },
   { value: 'opened', label: 'Last opened' },
 ];
@@ -32,6 +32,18 @@ function useSorted(): Instance[] {
   const instances = useStore((s) => s.instances);
   const sort = useStore((s) => s.settings.sort);
   return useMemo(() => sortInstances(instances, sort), [instances, sort]);
+}
+
+/** The heading of the list and the grid, with the button that sorts both. */
+function Heading({ as: Tag }: { as: 'h1' | 'h2' }) {
+  const count = useStore((s) => s.instances.length);
+  const sort = useStore((s) => s.settings.sort);
+  return (
+    <>
+      <Tag>Instances <span className="count mono dim">{count}</span></Tag>
+      <Select label="Sort by" icon={<SortIcon />} value={sort} choices={ORDERS} onChange={(v) => saveSettings({ sort: v })} />
+    </>
+  );
 }
 
 export function Library() {
@@ -127,8 +139,7 @@ function World({ instance }: { instance: Instance }) {
     <div className="page">
       <aside className="instances" aria-label="Instances">
         <header>
-          <h2>Instances <span className="mono dim">{instances.length}</span></h2>
-          <Select label="Sort by" icon={<SortIcon />} value={sort} choices={ORDERS} onChange={(v) => saveSettings({ sort: v })} />
+          <Heading as="h2" />
           <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
@@ -284,7 +295,7 @@ function Grid() {
   return (
     <main className="column">
       <div className="bar">
-        <h1>Instances <span className="mono dim">{instances.length}</span></h1>
+        <Heading as="h1" />
         <div style={{ width: 220 }}><ViewSwitch /></div>
       </div>
       <div className="grow scroll">
