@@ -1,4 +1,7 @@
 import os from 'node:os';
+import { compareVersions } from '@shared/versions';
+
+export { compareVersions };
 
 export type Os = 'osx' | 'windows' | 'linux';
 export type Arch = 'x64' | 'arm64' | 'x86';
@@ -19,16 +22,6 @@ export const host: Target = {
   arch: process.arch === 'arm64' ? 'arm64' : process.arch === 'ia32' ? 'x86' : 'x64',
   version: os.release(),
 };
-
-export function compareVersions(a: string, b: string): number {
-  const x = a.split(/[.+-]/).map(Number);
-  const y = b.split(/[.+-]/).map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (x[i] || 0) - (y[i] || 0);
-    if (d) return d;
-  }
-  return 0;
-}
 
 const ARCH_NAMES: Record<Arch, string[]> = {
   x64: ['x64', 'x86_64', 'amd64'],

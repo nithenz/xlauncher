@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Loader, Project, ProjectType, SearchQuery } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { message, xl } from '../api';
-import { titleSize } from '../format';
+import type { Choice } from '../filter';
+import { titleSize, versionLine } from '../format';
+import { Select } from '../select';
 import { attempt, go, selectedInstance, useStore } from '../store';
 import { Chunk, PlusIcon, Segmented, worldColor } from '../ui';
 
@@ -19,7 +21,13 @@ const CATEGORIES: Record<ProjectType, [string, string][]> = {
   shader: [['realistic', 'Realistic'], ['semi-realistic', 'Semi-realistic'], ['fantasy', 'Fantasy'], ['vanilla-like', 'Close to vanilla'], ['low', 'Light on the GPU'], ['medium', 'Medium'], ['high', 'Heavy']],
 };
 type Sort = SearchQuery['sort'];
-const SORTS: [Sort, string][] = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['follows', 'Most followed'], ['newest', 'Newest'], ['updated', 'Recently updated']];
+const SORTS: Choice<Sort>[] = [
+  { value: 'relevance', label: 'Most relevant' },
+  { value: 'downloads', label: 'Most downloaded' },
+  { value: 'follows', label: 'Most followed' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'updated', label: 'Recently updated' },
+];
 
 type Query = Omit<SearchQuery, 'offset'>;
 
@@ -179,9 +187,8 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
           <h2><label htmlFor="into">Install to</label></h2>
           {usable.length ? (
             <>
-              <select id="into" className="field" value={instance?.id} onChange={(e) => setInto(e.target.value)}>
-                {usable.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </select>
+              <Select id="into" value={instance?.id} onChange={setInto} find="instances"
+                choices={usable.map((i) => ({ value: i.id, label: i.name, note: versionLine(i), keywords: versionLine(i) }))} />
               <p className="mid fine" style={{ marginTop: 8 }}>Only shows what fits Minecraft {instance!.mc}{type === 'mod' ? ` with ${LOADER_NAMES[instance!.loader]}` : ''}.</p>
             </>
           ) : (
@@ -206,9 +213,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
         <div className="find">
           <label htmlFor="cq" className="sr">Search {label}</label>
           <input id="cq" placeholder={`Search ${label}`} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
-          <select aria-label="Sort by" className="field small" style={{ width: 190 }} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            {SORTS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-          </select>
+          <Select label="Sort by" className="small sort" value={sort} choices={SORTS} onChange={setSort} />
         </div>
         <div className="grow scroll">
           {problem ? <Problem text={problem} again={again} /> : (

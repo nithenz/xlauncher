@@ -169,6 +169,14 @@
   .palette img { width: 28px; height: 28px; }
   .palette small { font-size: 12px; }
 
+  /* Selects */
+  .menu input { height: 32px; font-size: 14px; }
+  .menu [role='option'] { height: 32px; }
+  .menu [role='option'] small { font-size: 12px; }
+  .menu .kind { height: 28px; font-size: 12px; }
+  .menu > [role='listbox']:has([role='group']) { scroll-padding-top: 28px; }
+  .menu > p { font-size: 13px; }
+
   .toasts { width: 340px; }
 
   /* Small windows */
