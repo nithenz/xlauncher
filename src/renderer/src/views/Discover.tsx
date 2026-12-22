@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Loader, Project, ProjectType, SearchQuery } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { message, xl } from '../api';
@@ -66,6 +66,8 @@ function useSearch(query: Query) {
 
   return {
     hits: state?.hits, total: state?.total ?? 0, loading, problem,
+    /** Nothing to show yet, so placeholders take the place of the results. */
+    waiting: loading && !state?.hits.length,
     more: () => void load(state?.hits.length ?? 0), again: () => setRound(round + 1),
   };
 }
@@ -101,26 +103,37 @@ function InstallButton({ project, instanceId, have, onDone, main }: { project: P
   );
 }
 
+/** Bars in place of lines of text, each as wide as its number in percent. */
+const Bones = ({ widths }: { widths: number[] }) => widths.map((width, i) => <span key={i} className="bone" style={{ width: `${width}%` }} />);
+
+/** As many placeholders as a page of results has, so the list keeps its place when those arrive. */
+function Skeleton({ className, children }: { className?: string; children: (i: number) => ReactNode }) {
+  return (
+    <>
+      <p className="sr" role="status">Searching Modrinth</p>
+      <div className={`skeleton ${className ?? ''}`} aria-hidden="true">{Array.from({ length: 20 }, (_, i) => children(i))}</div>
+    </>
+  );
+}
+
 const PACK_LOADERS = [{ value: 'all', label: 'All' }, ...(['fabric', 'forge', 'neoforge'] as Loader[]).map((l) => ({ value: l as string, label: LOADER_NAMES[l] }))];
 const packLine = (p: Project) => [p.mc, p.loaders.map((l) => LOADER_NAMES[l as Loader]).join(', ')].filter(Boolean).join(' ');
 
 function Packs() {
   const [text, setText] = useState('');
   const [loader, setLoader] = useState('all');
-  const { hits, total, loading, problem, more, again } = useSearch({
+  const { hits, total, loading, waiting, problem, more, again } = useSearch({
     type: 'modpack', text, categories: [], loader: loader === 'all' ? undefined : (loader as Loader), sort: text ? 'relevance' : 'follows',
   });
   // The pack shown big is the first one that came up, and it stays while searching.
   const [featured, setFeatured] = useState<Project>();
-  useEffect(() => {
-    if (!featured && hits?.[0]) setFeatured(hits[0]);
-  }, [featured, hits]);
+  if (!featured && hits?.[0]) setFeatured(hits[0]);
   const packs = useStore((s) => s.instances);
   const have = (p: Project) => packs.some((i) => i.pack?.projectId === p.id);
 
   return (
     <main className="page">
-      <section className="featured in-world" style={worldColor(featured?.scene ?? 'cherry')} aria-label="Featured modpack">
+      <section className={`featured in-world ${featured ? '' : 'skeleton'}`} style={worldColor(featured?.scene ?? 'blank')} aria-label="Featured modpack">
         {featured ? (
           <>
             <h1 style={{ fontSize: titleSize(featured.title, 76) }}>{featured.title}</h1>
@@ -130,7 +143,18 @@ function Packs() {
               <InstallButton project={featured} have={have(featured)} main />
             </div>
           </>
-        ) : <Chunk scene="cherry" />}
+        ) : (
+          <>
+            {waiting && <h1 aria-hidden="true" style={{ fontSize: titleSize('Featured modpack', 76) }}><Bones widths={[72]} /></h1>}
+            <Chunk scene="blank" />
+            {waiting && (
+              <div className="glass" aria-hidden="true">
+                <div className="grow"><strong><Bones widths={[92, 58]} /></strong><p><Bones widths={[36]} /></p></div>
+                <span className="btn small" />
+              </div>
+            )}
+          </>
+        )}
       </section>
       <section className="column" aria-label="Modpacks">
         <div className="find">
@@ -139,7 +163,21 @@ function Packs() {
           <Segmented label="Loader" className="small" value={loader} options={PACK_LOADERS} onChange={setLoader} />
         </div>
         <div className="grow scroll">
-          {problem ? <Problem text={problem} again={again} /> : (
+          {problem ? <Problem text={problem} again={again} /> : waiting ? (
+            <Skeleton className="packs">
+              {(i) => (
+                <div key={i} className="pack">
+                  <Chunk scene="blank" />
+                  <div>
+                    <h2><Bones widths={[[62, 84, 46, 74, 54][i % 5]!]} /></h2>
+                    <p><Bones widths={[96, 88, [64, 40, 76][i % 3]!]} /></p>
+                    <p><Bones widths={[44]} /></p>
+                    <span className="btn small" />
+                  </div>
+                </div>
+              )}
+            </Skeleton>
+          ) : (
             <>
               <div className="packs">
                 {hits?.filter((p) => text || p.id !== featured?.id).map((p) => (
@@ -172,7 +210,7 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
   const [text, setText] = useState('');
   const [categories, setCategories] = useState<string[]>([]);
   const [sort, setSort] = useState<Sort>('relevance');
-  const { hits, total, loading, problem, more, again } = useSearch({ type, text, categories, sort, loader: instance?.loader, mc: instance?.mc });
+  const { hits, total, loading, waiting, problem, more, again } = useSearch({ type, text, categories, sort, loader: instance?.loader, mc: instance?.mc });
   const [have, setHave] = useState<string[]>([]);
   const refresh = () => {
     if (instance) void xl.installedProjects(instance.id).then(setHave, () => {});
@@ -216,7 +254,20 @@ function Content({ type, target }: { type: Exclude<ProjectType, 'modpack'>; targ
           <Select label="Sort by" className="small sort" value={sort} choices={SORTS} onChange={setSort} />
         </div>
         <div className="grow scroll">
-          {problem ? <Problem text={problem} again={again} /> : (
+          {problem ? <Problem text={problem} again={again} /> : waiting ? (
+            <Skeleton>
+              {(i) => (
+                <div key={i} className="hit">
+                  <span className="noicon" />
+                  <div className="grow">
+                    <h2><Bones widths={[[28, 36, 22, 32, 25][i % 5]!]} /></h2>
+                    <p><Bones widths={[[74, 58, 82][i % 3]!]} /></p>
+                  </div>
+                  <span className="btn small" />
+                </div>
+              )}
+            </Skeleton>
+          ) : (
             <>
               {hits?.map((p) => (
                 <article key={p.id} className="hit">
@@ -246,7 +297,6 @@ const Problem = ({ text, again }: { text: string; again: () => void }) => (
 
 function Tail({ hits, total, loading, more, empty }: { hits?: Project[]; total: number; loading: boolean; more: () => void; empty: string }) {
   if (hits && !hits.length && !loading) return <p className="note" style={{ padding: 24 }}>{empty}</p>;
-  if (loading && !hits?.length) return <p className="note" style={{ padding: 24 }}>Searching Modrinth</p>;
   if (!hits || hits.length >= total) return null;
   return <div className="more"><button type="button" className="btn" disabled={loading} onClick={more}>{loading ? 'Loading' : 'Show more'}</button></div>;
 }

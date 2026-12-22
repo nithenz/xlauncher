@@ -1,12 +1,15 @@
 import type { Scene } from '@shared/types';
 
+/** A world, or the plain gray block that stands in until it is known which one to show. */
+export type Picture = Scene | 'blank';
+
 type Voxel = [x: number, y: number, z: number, material: number];
 
 /**
  * Every world is a 16 x 16 voxel chunk. Cubes land on a triangular lattice, so the nearest cube
  * per triangle wins and each material becomes a single path. Ported from the design canvas.
  */
-function draw(scene: Scene): string {
+function draw(scene: Picture): string {
   const N = 16;
   const vox = new Map<number, Voxel>();
   const key = (x: number, y: number, z: number) => (x + 32) * 16384 + (y + 32) * 128 + (z + 32);
@@ -52,7 +55,10 @@ function draw(scene: Scene): string {
     set(x, y, z + h + 2, cap);
   };
   let c: string[];
-  if (scene === 'mesa') {
+  if (scene === 'blank') {
+    c = ['#a3a5a9', '#85878b', '#6d6f73'];
+    land((x, y) => 12 + Math.floor(noise(x, y, 83, 5) * 2.6), 0, 1, 2, null);
+  } else if (scene === 'mesa') {
     c = ['#cf6a3f', '#e2a562', '#9d4a33', '#ead2a4', '#6d3a2e', '#e0a83e', '#45484f', '#d6d9de'];
     land((x, y) => 4 + Math.floor(noise(x, y, 3, 5) * 2.4) + (x < 5 && y < 9 ? 4 : 0) + (x < 3 && y < 6 ? 3 : 0), 0, 1, 2, null);
     vox.forEach((v) => { if (v[3] !== 0) v[3] = [2, 1, 2, 0, 3, 1, 2, 0, 1, 3, 1][Math.max(0, v[2]) % 11]!; });
@@ -203,10 +209,10 @@ export const SCENE_COLORS: Record<Scene, [light: string, dark: string]> = {
 };
 export const sceneColor = (scene: Scene) => `light-dark(${SCENE_COLORS[scene].join(', ')})`;
 
-const drawn = new Map<Scene, string>();
+const drawn = new Map<Picture, string>();
 
 /** An image address for a world. Each one is drawn once and then shared by every picture of it. */
-export function chunkUrl(scene: Scene): string {
+export function chunkUrl(scene: Picture): string {
   let url = drawn.get(scene);
   if (!url) drawn.set(scene, (url = URL.createObjectURL(new Blob([draw(scene)], { type: 'image/svg+xml' }))));
   return url;
