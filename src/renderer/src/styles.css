@@ -414,6 +414,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .options > div { display: flex; flex-direction: column; gap: 28px; }
 .info h2 { margin-bottom: 12px; font-size: 15px; }
 .info .facts { max-width: none; grid-template-columns: 124px minmax(0, 1fr); overflow-wrap: anywhere; }
+.info .path > .mono { font-size: inherit; }
+.info .path > button { margin-block: -7px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack > label, .stack > .label { font-size: 15px; font-weight: 500; }
 .between { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
@@ -499,6 +501,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .swatch i { width: 60%; height: 10px; }
 .pair { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .pair:has(> .switch) { min-height: 38px; }
+.pair > .actions { flex: none; }
 .accents { display: flex; gap: 8px; }
 .accents button { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line2); border-radius: var(--r2); }
 .accents [aria-pressed='true'] { border-color: var(--fg); }

@@ -1,7 +1,8 @@
+import type { Stats } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { ContentItem, ContentKind, Instance } from '@shared/types';
-import { exists, hashFile, plainName, readJson, writeJson } from './files';
+import { eachLimit, exists, hashFile, hashFolder, plainName, readJson, writeJson } from './files';
 import { ensureFiles } from './http';
 import { contentFile, gameDir } from './instances';
 import * as modrinth from './modrinth';
@@ -23,7 +24,6 @@ interface Known {
   version: string;
 }
 
-const local = new Map<string, LocalInfo>();
 const known = (id: string) => readJson<Record<string, Known>>(contentFile(id)).then((k) => k ?? {});
 const tidy = (text: unknown) => (typeof text === 'string' ? text.replace(/§./g, '').replace(/\s+/g, ' ').trim() : '');
 
@@ -76,15 +76,27 @@ export async function describe(path: string): Promise<Omit<LocalInfo, 'sha1'>> {
   return fallback;
 }
 
-async function inspect(path: string): Promise<LocalInfo> {
-  const info = await stat(path);
-  const key = `${path}|${info.mtimeMs}|${info.size}`;
-  const cached = local.get(key);
-  if (cached) return cached;
-  const fresh = { ...(await describe(path)), sha1: info.isDirectory() ? '' : await hashFile(path) };
-  local.set(key, fresh);
-  return fresh;
+/** Keeps what was read from a file until the file changes. Asking twice at once reads it once. */
+function perFile<T>(read: (path: string, info: Stats) => Promise<T>): (path: string) => Promise<T> {
+  const kept = new Map<string, Promise<T>>();
+  return async (path) => {
+    const info = await stat(path);
+    const key = `${path}|${info.mtimeMs}|${info.size}`;
+    const cached = kept.get(key);
+    if (cached) return cached;
+    const fresh = read(path, info);
+    kept.set(key, fresh);
+    fresh.catch(() => kept.delete(key));
+    return fresh;
+  };
 }
+
+const inspect = perFile(async (path, info): Promise<LocalInfo> => ({
+  ...(await describe(path)),
+  sha1: info.isDirectory() ? '' : await hashFile(path),
+}));
+/** Apart from the SHA-1, which is there for Modrinth, so only what needs it takes the time. */
+const sha256 = perFile((path) => hashFile(path, 'sha256'));
 
 const dirOf = (id: string, kind: ContentKind) => join(gameDir(id), FOLDERS[kind]);
 
@@ -120,6 +132,18 @@ async function scan(id: string, kind: ContentKind): Promise<Found[]> {
 const strip = ({ sha1: _sha1, ...item }: Found): ContentItem => item;
 
 export const listContent = async (id: string, kind: ContentKind) => (await scan(id, kind)).map(strip);
+
+/** A SHA-256 for the contents of each file or folder that is switched on. */
+export async function enabledHashes(id: string, kind: ContentKind): Promise<string[]> {
+  const on = (await scan(id, kind)).filter((i) => i.enabled);
+  const hashes: string[] = [];
+  await eachLimit(on, 8, async ({ file, sha1 }, i) => {
+    const path = join(dirOf(id, kind), file);
+    // Only folders come without a SHA-1.
+    hashes[i] = await (sha1 ? sha256(path) : hashFolder(path));
+  });
+  return hashes;
+}
 
 /** Asks Modrinth which files it knows and which of them have something newer. */
 export async function checkUpdates(instance: Instance, kind: ContentKind): Promise<ContentItem[]> {
