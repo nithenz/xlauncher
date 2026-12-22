@@ -106,7 +106,7 @@ const KINDS: { value: ContentKind; label: string; one: string }[] = [
 
 function Content({ instance }: { instance: Instance }) {
   const { id } = instance;
-  const [kind, setKind] = useState<ContentKind>(instance.loader === 'vanilla' ? 'resourcepack' : 'mod');
+  const [kind, setKind] = useState<ContentKind>('mod');
   const [items, setItems] = useState<ContentItem[]>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string[]>([]);
