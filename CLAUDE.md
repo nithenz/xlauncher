@@ -13,4 +13,13 @@ Create, list, inspect and remove worktrees only with the `worktree` CLI those sk
 
 New worktrees should link `node_modules`, not copy it. Link only from an install made for the same operating system, because Electron and the build tools install files for one system only.
 
+Keep the user informed about where the work is:
+
+- **When you set up a worktree**, tell them its name and which branch or worktree it was created from.
+- **When you finish working in a new worktree**, tell them its name again and give them the command to jump to it, in its own code block with the real name filled in:
+
+  ```bash
+  wt ch <worktree>
+  ```
+
 Using the skills by default doesn't approve anything destructive. Removing worktrees, discarding changes and purging dependencies still need an explicit request each time.
