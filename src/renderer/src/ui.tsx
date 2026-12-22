@@ -8,6 +8,11 @@ export const Chunk = ({ scene, className }: { scene: Scene; className?: string }
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
 );
 
+/** Points right, and down inside an .opener that is open. */
+export const Chevron = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
+);
+
 /** Gives an element the color of a world. Use it with the class in-world. */
 export const worldColor = (scene: Scene) => ({ '--world': sceneColor(scene) }) as CSSProperties;
 

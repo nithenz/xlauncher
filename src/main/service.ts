@@ -14,7 +14,7 @@ import { exists, folderSize, plainName, readJson, writeJson } from './core/files
 import { ensureFiles, gate } from './core/http';
 import * as store from './core/instances';
 import * as java from './core/java';
-import { buildArguments, canQuickPlay, prepare } from './core/launch';
+import { buildArguments, canQuickPlay, commandLines, nameParts, prepare, TOKEN } from './core/launch';
 import { loaderSupports } from './core/loaders';
 import { instancePaths } from './core/locations';
 import { LogReader, parsePlain } from './core/logs';
@@ -237,6 +237,11 @@ export class Service {
 
   private play(run: Running, javaPath: string, args: string[], cwd: string, token: string, demo: boolean): Promise<void> {
     const id = run.session.instanceId;
+    const hide = (text: string, name: string) => (token ? text.replaceAll(token, name) : text);
+    this.update(run, {
+      command: commandLines(javaPath, args.map((arg) => hide(arg, TOKEN)))
+        .map((line) => nameParts(line, [[TOKEN], ['$instance_path', store.folder(id)], ['$xlmc_path', paths.root]])),
+    });
     return new Promise((resolve, reject) => {
       const child = spawn(javaPath, args, {
         cwd,
@@ -259,10 +264,8 @@ export class Service {
         if (this.settings.hideWhilePlaying) this.window()?.hide();
         resolve();
       });
-      const hide = (line: LogLine) =>
-        this.log(id, token ? { ...line, text: line.text.replaceAll(token, '[token]') } : line);
       for (const stream of [child.stdout!, child.stderr!]) {
-        const reader = new LogReader(hide);
+        const reader = new LogReader((line) => this.log(id, { ...line, text: hide(line.text, '[token]') }));
         stream.setEncoding('utf8').on('data', (chunk: string) => reader.write(chunk)).on('end', () => reader.end());
       }
       child.once('close', (code) => void this.closed(run, code));

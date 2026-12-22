@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
-import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad } from '../ui';
+import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad } from '../ui';
 import { LogFind } from './LogFind';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
@@ -263,6 +263,41 @@ const Shots = ({ id, shots }: { id: string; shots?: Screenshot[] }) => (
   </main>
 );
 
+/** The command that started the game. On screen it has a line for each parameter and short names for folders. It is copied as one line, in full. */
+function CommandLine({ command }: { command: CommandPart[][] }) {
+  const [open, setOpen] = useState(false);
+  const text = useId();
+  const full = command.map((line) => line.map((part) => (typeof part === 'string' ? part : part.path ?? part.name)).join('')).join(' ');
+  const copySelected = (e: ClipboardEvent) => {
+    const selected = String(getSelection()).trim().replaceAll('\n', ' ');
+    if (!selected) return;
+    const folders = new Map(command.flat().flatMap((part) => (typeof part === 'string' ? [] : [[part.name, part.path]])));
+    // A double click selects a name without its $.
+    e.clipboardData.setData('text/plain', selected.replace(/\$?(\w+)/g, (word, name) => folders.get(`$${name}`) ?? word));
+    e.preventDefault();
+  };
+  return (
+    <div className="command">
+      <div>
+        <button type="button" className="opener" aria-expanded={open} aria-controls={open ? text : undefined} onClick={() => setOpen(!open)}>
+          <Chevron />
+          Command
+        </button>
+        <button type="button" className="quiet tiny" aria-label="Copy command" onClick={() => void attempt(xl.copyText(full).then(() => toast('Command copied.')))}>Copy</button>
+      </div>
+      {open && (
+        <code id={text} className="mono selectable" tabIndex={0} onCopy={copySelected}>
+          {command.map((line, i) => (
+            <span key={i}>
+              {line.map((part, j) => (typeof part === 'string' ? part : <var key={j} title={part.path ?? 'Your sign-in token. It is never shown or copied.'}>{part.name}</var>))}
+            </span>
+          ))}
+        </code>
+      )}
+    </div>
+  );
+}
+
 type Level = 'All' | 'Warnings' | 'Errors';
 /** The lines under an exception that say where it came from. */
 const TRACE = /^\s*(at |\.\.\. \d+ more)/;
@@ -270,6 +305,7 @@ const TRACE = /^\s*(at |\.\.\. \d+ more)/;
 function Console({ id }: { id: string }) {
   const [lines, setLines] = useState<LogLine[]>();
   const [level, setLevel] = useState<Level>('All');
+  const advanced = useAdvanced();
   const session = useStore((s) => s.sessions[id]);
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -310,6 +346,15 @@ function Console({ id }: { id: string }) {
   useEffect(() => {
     if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [shown]);
+  // The end of the log also stays in view when the log gets shorter, as it does below an open command.
+  useEffect(() => {
+    const el = box.current!;
+    const resized = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, []);
 
   const status =
     session?.phase === 'running' ? 'The game is running.'
@@ -330,6 +375,7 @@ function Console({ id }: { id: string }) {
         <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
         <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
       </div>
+      {advanced && session?.command && <CommandLine command={session.command} />}
       <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log" onScroll={follow}>
         {shown.map((l, i) => (
           <div key={i} className={TRACE.test(l.text) ? `${l.level} trace` : l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
