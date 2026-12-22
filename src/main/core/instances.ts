@@ -13,7 +13,8 @@ let changed: () => void = () => {};
 
 export const onInstancesChanged = (listener: () => void) => void (changed = listener);
 
-const folder = (id: string) => join(paths.instances, plainName(id));
+export const folder = (id: string) => join(paths.instances, plainName(id));
+export const detailsFile = (id: string) => join(folder(id), 'instance.json');
 export const gameDir = (id: string) => join(folder(id), 'game');
 export const contentFile = (id: string) => join(folder(id), 'content.json');
 
@@ -40,7 +41,7 @@ export function getInstance(id: string): Instance {
 
 export async function saveInstance(instance: Instance): Promise<void> {
   all.set(instance.id, instance);
-  await writeJson(join(folder(instance.id), 'instance.json'), instance);
+  await writeJson(detailsFile(instance.id), instance);
   changed();
 }
 
@@ -115,7 +116,7 @@ export async function deleteInstance(id: string): Promise<void> {
 }
 
 const MODES = ['Survival', 'Creative', 'Adventure', 'Spectator'] as const;
-const backups = (id: string) => join(folder(id), 'backups');
+export const backups = (id: string) => join(folder(id), 'backups');
 
 async function lastBackup(id: string, world: string): Promise<number | undefined> {
   const names = await readdir(join(backups(id), world)).catch(() => []);

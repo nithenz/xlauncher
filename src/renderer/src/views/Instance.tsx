@@ -1,28 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ContentItem, ContentKind, Instance, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, WorldList } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, played, titleSize } from '../format';
 import { attempt, go, onLog, phaseOf, play, toast, useStore, type Tab } from '../store';
-import { Chunk, Memory, PlayButton, Segmented, Switch, WindowSizeSelect } from '../ui';
+import { Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
 
 const TABS: Tab[] = ['Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
-/** Loads something and loads it again when asked or when a dependency changes. */
-function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefined, () => void] {
-  const [value, setValue] = useState<T>();
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let live = true;
-    void attempt(load()).then((v) => live && v !== undefined && setValue(v));
-    return () => void (live = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, round]);
-  return [value, useCallback(() => setRound((n) => n + 1), [])];
-}
-
 export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }) {
   const { id } = instance;
+  const advanced = useAdvanced();
+  const root = useStore((s) => s.gameDir);
+  const rootLabel = useStore((s) => s.gameDirLabel);
+  const [paths] = useLoad(async () => (advanced ? xl.instancePaths(id) : undefined), [id, tab, advanced, instance.lastPlayed]);
   const [mods] = useLoad(() => xl.content(id, 'mod'), [id, tab]);
   const [worlds, reloadWorlds] = useLoad(() => xl.worlds(id), [id, tab, instance.lastPlayed]);
   const [shots] = useLoad(() => xl.screenshots(id), [id, tab, instance.lastPlayed]);
@@ -41,6 +32,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
             {instance.lastPlayed ? `Last played ${dayInline(instance.lastPlayed)}${instance.lastWorld ? ` in ${instance.lastWorld}` : ''}.` : 'Not played yet.'}
             {time && ` ${time} in total.`}
           </p>
+          {advanced && paths?.[0] && <p className="where mono selectable">{paths[0].path.replace(root, () => rootLabel)}</p>}
         </div>
         <div className="actions">
           <button type="button" className="btn big" onClick={() => void attempt(xl.openFolder(id))}>Open folder</button>
@@ -48,7 +40,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
         </div>
       </div>
       <div className="tabs" role="group" aria-label="Instance sections">
-        {TABS.map((t) => (
+        {(advanced ? [...TABS, 'Paths' as const] : TABS).map((t) => (
           <button key={t} type="button" aria-pressed={t === tab} onClick={() => go({ page: 'instance', id, tab: t })}>
             {t}{counts[t] !== undefined && <span className="mono">{counts[t]}</span>}
           </button>
@@ -59,6 +51,7 @@ export function InstancePage({ instance, tab }: { instance: Instance; tab: Tab }
       {tab === 'Screenshots' && <Shots id={id} shots={shots} />}
       {tab === 'Console' && <Console id={id} />}
       {tab === 'Options' && <Options instance={instance} />}
+      {tab === 'Paths' && <Paths id={id} paths={paths} />}
     </div>
   );
 }
@@ -357,6 +350,26 @@ function Options({ instance }: { instance: Instance }) {
     </main>
   );
 }
+
+const Paths = ({ id, paths }: { id: string; paths?: InstancePath[] }) => (
+  <main className="grow scroll pad paths">
+    {paths && [false, true].map((shared) => (
+      <table key={String(shared)} className="table">
+        <thead><tr>
+          <th scope="col" style={{ width: 200 }}>{shared ? 'Shared by instances' : 'This instance'}</th><th scope="col">Path</th>
+        </tr></thead>
+        <tbody>
+          {paths.filter((p) => p.shared === shared).map((p) => (
+            <tr key={p.id} className={p.exists ? '' : 'off'}>
+              <th scope="row">{p.label}</th>
+              <td><PathLine name={p.label} path={p.path} missing={!p.exists} open={{ label: p.kind === 'folder' ? 'Open' : 'Show', run: () => xl.showInstancePath(id, p.id) }} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ))}
+  </main>
+);
 
 export const LOOKS: Record<(typeof SCENES)[number], string> = {
   cherry: 'Cherry grove', meadow: 'Meadow', snow: 'Snowy pines', mesa: 'Canyon workshop', sky: 'Sky islands', ocean: 'Lighthouse',

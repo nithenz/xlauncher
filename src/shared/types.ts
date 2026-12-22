@@ -54,6 +54,8 @@ export type InstancePatch = Partial<
 >;
 
 export interface Settings {
+  /** 'advanced' adds paths and technical details to what 'default' shows. */
+  mode: 'default' | 'advanced';
   theme: 'system' | 'light' | 'dark';
   accent: 'mono' | 'lime' | 'orange' | 'blue';
   corners: 'squared' | 'rounded';
@@ -174,6 +176,30 @@ export interface Runtime {
   path: string;
 }
 
+/** What it takes a moment to find out about a runtime. */
+export interface RuntimeDetails {
+  /** Whether it starts on this computer. Without that, it can't be asked for the values below. */
+  runs: boolean;
+  home: string;
+  fullVersion?: string;
+  vendor?: string;
+  vm?: string;
+  /** Mojang's name for it, when XLauncher installed it. */
+  component?: string;
+  /** Bytes, when XLauncher installed it. */
+  size?: number;
+}
+
+export interface InstancePath {
+  id: string;
+  label: string;
+  path: string;
+  kind: 'folder' | 'file';
+  /** Whether other instances use it too. */
+  shared: boolean;
+  exists: boolean;
+}
+
 export type ProjectType = 'modpack' | 'mod' | 'resourcepack' | 'shader';
 
 export interface SearchQuery {
@@ -265,6 +291,10 @@ export interface Api {
   deleteInstance(id: string): Promise<boolean>;
   instanceSize(id: string): Promise<number>;
   openFolder(id: string, sub?: 'root' | 'mods' | 'saves' | 'screenshots' | 'logs'): Promise<void>;
+  /** The instance's own folder comes first, then the game folder in it. */
+  instancePaths(id: string): Promise<InstancePath[]>;
+  /** Opens a folder, or shows a file in its folder. Takes the id of an entry from instancePaths. */
+  showInstancePath(id: string, pathId: string): Promise<void>;
 
   /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
   importPack(path?: string): Promise<Instance | null>;
@@ -292,6 +322,8 @@ export interface Api {
   installedProjects(id: string): Promise<string[]>;
 
   runtimes(): Promise<Runtime[]>;
+  runtimeDetails(id: string): Promise<RuntimeDetails>;
+  showRuntime(id: string): Promise<void>;
   addRuntime(): Promise<Runtime | null>;
   removeRuntime(id: string): Promise<void>;
 
@@ -307,10 +339,11 @@ export interface Api {
 export const API_METHODS: (keyof Api)[] = [
   'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
   'createInstance', 'updateInstance', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
+  'instancePaths', 'showInstancePath',
   'importPack', 'exportPack', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',
-  'runtimes', 'addRuntime', 'removeRuntime',
+  'runtimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];

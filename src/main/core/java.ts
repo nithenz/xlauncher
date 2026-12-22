@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readlink, rm, stat, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { Runtime } from '@shared/types';
-import { exists, joinInside, readJson, writeJson } from './files';
+import type { Runtime, RuntimeDetails } from '@shared/types';
+import { exists, folderSize, joinInside, readJson, writeJson } from './files';
 import { fetchCached, fetchJson, type RemoteFile } from './http';
 import { runsOnArm, type VersionJson } from './meta';
 import { paths } from './paths';
@@ -84,20 +84,51 @@ export async function listRuntimes(): Promise<Runtime[]> {
 const archName = (raw: string): Target['arch'] =>
   /aarch64|arm64/.test(raw) ? 'arm64' : /64/.test(raw) ? 'x64' : 'x86';
 
-/** Asks a Java program about itself. Returns nothing when it is not Java. */
-export async function probeJava(java: string): Promise<{ major: number; build: string; arch: Target['arch'] } | undefined> {
+/** Asks a Java program about itself. Returns a way to read its properties, or nothing when it is not Java. */
+async function askJava(java: string): Promise<((key: string) => string | undefined) | undefined> {
   try {
     const { stderr } = await exec(java.replace(/javaw\.exe$/i, 'java.exe'), ['-XshowSettings:properties', '-version'], {
       timeout: 15_000,
     });
-    const read = (key: string) => new RegExp(`^\\s*${key.replace('.', '\\.')} = (.+)$`, 'm').exec(stderr)?.[1]?.trim();
-    const build = read('java.version');
-    if (!build) return undefined;
-    const major = Number(/^1\.(\d+)/.exec(build)?.[1] ?? /^(\d+)/.exec(build)?.[1]);
-    return major ? { major, build, arch: archName(read('os.arch') ?? '') } : undefined;
+    const read = (key: string) => new RegExp(`^\\s*${key.replaceAll('.', '\\.')} = (.+)$`, 'm').exec(stderr)?.[1]?.trim();
+    return read('java.version') ? read : undefined;
   } catch {
     return undefined;
   }
+}
+
+export async function probeJava(java: string): Promise<{ major: number; build: string; arch: Target['arch'] } | undefined> {
+  const read = await askJava(java);
+  const build = read?.('java.version');
+  if (!read || !build) return undefined;
+  const major = Number(/^1\.(\d+)/.exec(build)?.[1] ?? /^(\d+)/.exec(build)?.[1]);
+  return major ? { major, build, arch: archName(read('os.arch') ?? '') } : undefined;
+}
+
+export async function getRuntime(id: string): Promise<Runtime> {
+  const runtime = (await listRuntimes()).find((r) => r.id === id);
+  if (!runtime) throw new Error('That Java runtime is gone.');
+  return runtime;
+}
+
+export async function runtimeDetails(id: string): Promise<RuntimeDetails> {
+  const { path, managed } = await getRuntime(id);
+  const folder = join(paths.runtimes, id);
+  const [read, marker, size] = await Promise.all([
+    askJava(path),
+    managed ? readJson<Marker>(join(folder, '.xlauncher.json')) : undefined,
+    // Someone's own Java can sit in a folder with much more in it, such as /usr.
+    managed ? folderSize(folder) : undefined,
+  ]);
+  return {
+    runs: !!read,
+    home: read?.('java.home') ?? dirname(dirname(path)),
+    fullVersion: read?.('java.runtime.version'),
+    vendor: read?.('java.vendor'),
+    vm: read?.('java.vm.name'),
+    component: marker?.component,
+    size,
+  };
 }
 
 export async function addCustomRuntime(picked: string): Promise<Runtime> {
