@@ -119,24 +119,6 @@ export function Memory({ id, label, value, onChange, heading }: { id: string; la
   );
 }
 
-const SIZES: Option<string>[] = [
-  { value: 'default', label: 'Minecraft decides' },
-  { value: 'fullscreen', label: 'Fullscreen' },
-  { value: '1920x1080', label: '1920 × 1080' },
-  { value: '1600x900', label: '1600 × 900' },
-  { value: '1280x720', label: '1280 × 720' },
-];
-
-export function WindowSizeSelect({ id, value, onChange, inherit }: { id: string; value: Instance['window']; onChange: (v: Instance['window']) => void; inherit?: boolean }) {
-  return (
-    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value as Instance['window'])}>
-      {SIZES.map((o) => (
-        <option key={o.value} value={o.value}>{o.value === 'default' && inherit ? 'Same as in Settings' : o.label}</option>
-      ))}
-    </select>
-  );
-}
-
 export function PlayButton({ instance, compact }: { instance: Instance; compact?: boolean }) {
   const session = useStore((s) => s.sessions[instance.id]);
   const job = useStore((s) => installing(s.jobs, instance.id));

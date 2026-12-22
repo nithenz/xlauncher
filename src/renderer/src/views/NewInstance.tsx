@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Loader, McVersion, Scene, VersionInfo } from '@shared/types';
 import { LOADER_NAMES, LOADERS, SCENES } from '@shared/types';
+import { compareVersions, releaseEra } from '@shared/versions';
 import { message, xl } from '../api';
+import type { Choice } from '../filter';
+import { day } from '../format';
+import { Select } from '../select';
 import { attempt, goBack, importPack, showWorld, useStore } from '../store';
 import { ArrowIcon, Chunk, Key, Memory, Segmented, useEscape, worldColor } from '../ui';
 import { LOOKS } from './Instance';
@@ -58,11 +62,13 @@ export function NewInstance() {
     const latest = versions?.find((v) => v.type === 'release')?.id;
     return [...new Set([latest, ...CLASSICS])].filter((id): id is string => !!versions?.some((v) => v.id === id));
   }, [versions]);
-  const groups: [string, McVersion[]][] = [
-    ['Releases', versions?.filter((v) => v.type === 'release') ?? []],
-    ['Snapshots', versions?.filter((v) => v.type === 'snapshot') ?? []],
-    ['Beta and alpha', versions?.filter((v) => v.type.startsWith('old')) ?? []],
-  ];
+  const every = useMemo<Choice[]>(() => {
+    const kind = (group: string, ...types: McVersion['type'][]) => (versions ?? []).filter((v) => types.includes(v.type))
+      .map((v) => ({ value: v.id, label: v.id, note: day(Date.parse(v.released)), group }));
+    // By number, as an update for an old version can come out after a new one.
+    const releases = kind('Releases', 'release').sort((a, b) => compareVersions(b.value, a.value));
+    return [...releases.map((r) => ({ ...r, part: releaseEra(r.value) })), ...kind('Snapshots', 'snapshot'), ...kind('Beta and alpha', 'old_beta', 'old_alpha')];
+  }, [versions]);
   const title = name ?? NAMES[scene];
   const create = async () => {
     setBusy(true);
@@ -100,12 +106,7 @@ export function NewInstance() {
           ) : (
             <>
               <Segmented label="Minecraft version" className="tall mono" value={mc} options={quick.map((v) => ({ value: v, label: v }))} onChange={setMc} />
-              <select aria-label="Every version" className="field" value={quick.includes(mc) ? '' : mc} onChange={(e) => e.target.value && setMc(e.target.value)}>
-                <option value="">Another version</option>
-                {groups.map(([label, list]) => (
-                  <optgroup key={label} label={label}>{list.map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}</optgroup>
-                ))}
-              </select>
+              <Select label="Every version" value={mc} choices={every} onChange={setMc} find="versions" first="Releases" hint={mc ? undefined : 'Loading versions'} />
             </>
           )}
         </div>
