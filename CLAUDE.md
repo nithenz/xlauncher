@@ -11,6 +11,17 @@ Use these two skills by default, without being asked:
 
 Create, list, inspect and remove worktrees only with the `worktree` CLI those skills describe (`wt` is its shell function, for interactive shells). Don't use `git worktree add` or `git worktree remove`, the `EnterWorktree` tool, or `isolation: "worktree"` on agents: they don't set up `.env` or the shared `node_modules`.
 
+`main` has a permanent base worktree in `wt`, also named `main`. Create new worktrees from it, unless the user names another branch or worktree to start from:
+
+```bash
+worktree base update main    # fast-forward the base to the latest main
+worktree status main         # shows the base's path
+cd <base-path> && worktree fork -w <new-branch>
+```
+
+- The base is only for creating worktrees. Don't work in it or switch its branch.
+- The main checkout (the home repo) isn't on `main`. It holds the `main-3` branch, which the user moves to `main`'s commit by hand, so it can be behind. Don't create worktrees from it, and don't update `main-3` unless asked.
+
 New worktrees should link `node_modules`, not copy it. Link only from an install made for the same operating system, because Electron and the build tools install files for one system only.
 
 Keep the user informed about where the work is:
