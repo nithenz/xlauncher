@@ -307,6 +307,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .table tbody :is(th, td) { height: 47px; }
 .table tbody th { font-size: 15px; font-weight: 500; }
 .table td { color: var(--mid); }
+/* A table that shows eight rows under its headings and scrolls the rest. */
+.eight { max-height: calc(35.2px + 8 * 47px); }
 .table td.mono { font-size: 13px; }
 .table .end { padding-right: 0; text-align: right; }
 .table .end > .switch { margin-left: auto; }

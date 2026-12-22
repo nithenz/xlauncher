@@ -43,7 +43,7 @@ function useJava(instance: Instance | undefined): string {
   }, [page, starting]);
 
   if (!instance || !runtimes) return '';
-  const used = runtimes.find((r) => (instance.java === 'auto' ? r.major === instance.javaMajor : r.id === instance.java));
+  const used = runtimes.find((r) => (instance.java === 'auto' ? !r.found && r.major === instance.javaMajor : r.id === instance.java));
   if (used) return `Java ${used.build.split('-')[0]} · ${mac && used.arch === 'x64' ? 'Intel' : used.arch}`;
   return instance.javaMajor ? `Java ${instance.javaMajor} · not installed yet` : '';
 }

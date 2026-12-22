@@ -88,6 +88,7 @@
   .table thead th { font-size: 12px; }
   .table tbody :is(th, td) { height: 40px; }
   .table tbody th { font-size: 14px; }
+  .eight { max-height: calc(33.8px + 8 * 40px); }
   .table td.mono { font-size: 12px; }
   .path > .mono, .path > .dim { font-size: 12px; }
   .note { font-size: 14px; }

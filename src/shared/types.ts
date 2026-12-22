@@ -172,10 +172,16 @@ export interface Runtime {
   id: string;
   major: number;
   build: string;
+  /** Whether XLauncher downloaded it. */
   managed: boolean;
+  /** Whether it was already on this computer and nobody added it here. */
+  found?: boolean;
   arch: string;
   path: string;
 }
+
+/** How long to wait, in milliseconds, before looking through the computer for Java again without being asked. */
+export const JAVA_RECHECK = 5 * 60_000;
 
 /** What it takes a moment to find out about a runtime. */
 export interface RuntimeDetails {
@@ -323,6 +329,8 @@ export interface Api {
   installedProjects(id: string): Promise<string[]>;
 
   runtimes(): Promise<Runtime[]>;
+  /** The same list, after looking through this computer for Java. Without force, it only looks when the last time is JAVA_RECHECK ago. */
+  findRuntimes(force?: boolean): Promise<Runtime[]>;
   runtimeDetails(id: string): Promise<RuntimeDetails>;
   showRuntime(id: string): Promise<void>;
   addRuntime(): Promise<Runtime | null>;
@@ -345,6 +353,6 @@ export const API_METHODS: (keyof Api)[] = [
   'worlds', 'backupWorld', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',
-  'runtimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
+  'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];

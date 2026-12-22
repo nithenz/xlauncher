@@ -347,6 +347,7 @@ const Field = ({ id, label, children }: { id: string; label: string; children: R
 
 function Options({ instance }: { instance: Instance }) {
   const { id } = instance;
+  const advanced = useAdvanced();
   const [runtimes] = useLoad<Runtime[]>(() => xl.runtimes(), []);
   const [size] = useLoad(() => xl.instanceSize(id), [id]);
   const [name, setName] = useState(instance.name);
@@ -366,7 +367,8 @@ function Options({ instance }: { instance: Instance }) {
           <Field id="opt-java" label="Java runtime">
             <select id="opt-java" className="field" value={instance.java} onChange={(e) => save({ java: e.target.value })}>
               <option value="auto">{instance.javaMajor ? `Java ${instance.javaMajor}, picked for this version` : 'Picked for this version'}</option>
-              {runtimes?.map((r) => <option key={r.id} value={r.id}>Java {r.major} ({r.build}, {r.managed ? 'XLauncher' : 'yours'})</option>)}
+              {runtimes?.filter((r) => !r.found || advanced || r.id === instance.java)
+                .map((r) => <option key={r.id} value={r.id}>Java {r.major} ({r.build}, {r.managed ? 'XLauncher' : r.found ? 'external' : 'yours'})</option>)}
             </select>
           </Field>
           <Field id="opt-size" label="Game window">

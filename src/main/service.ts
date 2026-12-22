@@ -223,6 +223,9 @@ export class Service {
         window: instance.window === 'default' ? this.settings.window : instance.window,
         launcherVersion: app.getVersion(),
       });
+      if (prepared.javaStandIn) note(`Couldn't download Java ${prepared.javaMajor}, so this uses the one in ${prepared.java}`);
+      const ignored = java.meddlers();
+      if (ignored.length) note(`Leaving out ${ignored.join(' and ')}, which this computer sets for every Java`);
       note(`Java ${prepared.javaMajor}, ${instance.ram} GB, ${player.demo ? 'demo mode' : `playing as ${player.name}`}`);
       await this.play(run, prepared.java, args, gameDir, player.demo ? '' : player.token, player.demo);
     } catch (error) {
@@ -237,6 +240,7 @@ export class Service {
     return new Promise((resolve, reject) => {
       const child = spawn(javaPath, args, {
         cwd,
+        env: java.javaEnv(),
         // The game keeps running when the launcher quits.
         detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -546,6 +550,7 @@ export class Service {
     installedProjects: (id) => content.installedProjects(store.getInstance(id).id),
 
     runtimes: java.listRuntimes,
+    findRuntimes: java.findRuntimes,
     runtimeDetails: java.runtimeDetails,
     showRuntime: async (id) => {
       const { path } = await java.getRuntime(id);
