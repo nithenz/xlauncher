@@ -7,6 +7,8 @@ import { host, type Target } from './platform';
 /** LegacyFix by BetaCraft (GPL-3.0). It is downloaded from them and never shipped with the launcher. */
 const VERSION = '26.11.2';
 const NAME = `legacyfix-${VERSION}.jar`;
+/** What it would be called in a version file. */
+export const LEGACYFIX = `uk.betacraft:legacyfix:${VERSION}`;
 
 /** What it also does by default, but has nothing to do with the picture. */
 const LEFT_OUT = [

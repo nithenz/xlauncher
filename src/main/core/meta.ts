@@ -125,7 +125,15 @@ export async function resolveVersion(id: string): Promise<VersionJson> {
   return mergeVersions(json, await resolveVersion(json.inheritsFrom));
 }
 
+export interface PlannedLibrary {
+  /** Its Maven name, with the classifier of the file this computer needs. */
+  name: string;
+  path: string;
+  size?: number;
+}
+
 export interface LibraryPlan {
+  libraries: PlannedLibrary[];
   files: RemoteFile[];
   classpath: string[];
   natives: { jar: string; exclude: string[] }[];
@@ -133,10 +141,11 @@ export interface LibraryPlan {
 
 /** Works out which library files this computer needs and what goes on the classpath. */
 export function planLibraries(version: VersionJson, target: Target): LibraryPlan {
-  const plan: LibraryPlan = { files: [], classpath: [], natives: [] };
+  const plan: LibraryPlan = { libraries: [], files: [], classpath: [], natives: [] };
   const seen = new Set<string>();
-  const add = (path: string, artifact: Partial<Artifact>, urls: string[]) => {
+  const add = (name: string, path: string, artifact: Partial<Artifact>, urls: string[]) => {
     const full = join(paths.libraries, path);
+    plan.libraries.push({ name, path: full, size: artifact.size });
     // Forge leaves the address empty for files its installer makes on this computer.
     if (urls.length) plan.files.push({ urls, path: full, sha1: artifact.sha1, size: artifact.size });
     return full;
@@ -149,10 +158,11 @@ export function planLibraries(version: VersionJson, target: Target): LibraryPlan
     const native = library.natives?.[target.os]?.replace('${arch}', target.arch === 'x86' ? '32' : '64');
     if (native) {
       const file = classifiers?.[native];
-      const path = file?.path ?? mavenPath(`${library.name}:${native}`);
+      const name = `${library.name}:${native}`;
+      const path = file?.path ?? mavenPath(name);
       const url = file?.url ?? `${library.url ?? LIBRARY_HOST}${path}`;
       if (file || !library.downloads) {
-        plan.natives.push({ jar: add(path, file ?? {}, [url]), exclude: library.extract?.exclude ?? ['META-INF/'] });
+        plan.natives.push({ jar: add(name, path, file ?? {}, [url]), exclude: library.extract?.exclude ?? ['META-INF/'] });
       }
     }
 
@@ -162,7 +172,7 @@ export function planLibraries(version: VersionJson, target: Target): LibraryPlan
     const urls = artifact
       ? artifact.url ? [artifact.url] : []
       : [...new Set(bases)].map((base) => `${base.replace(/^http:/, 'https:').replace(/\/?$/, '/')}${path}`);
-    const full = add(path, artifact ?? { sha1: library.sha1, size: library.size }, urls);
+    const full = add(library.name, path, artifact ?? { sha1: library.sha1, size: library.size }, urls);
     if (!seen.has(full)) plan.classpath.push(full);
     seen.add(full);
   }

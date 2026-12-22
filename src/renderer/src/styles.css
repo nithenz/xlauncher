@@ -238,10 +238,13 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .instances > header { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 0 20px; }
 .instances h2 { font-size: 14px; font-weight: 500; }
 .instances header .quiet { gap: 4px; }
-.instances header .quiet:last-child, .bar > :last-child { margin-left: auto; }
+.instances header .quiet:last-child, .bar > .views { margin-left: auto; }
 .count { margin-left: .3em; }
 .instances > footer { flex: none; display: flex; align-items: center; height: 64px; padding: 0 20px; border-top: 1px solid var(--line); }
 .instances footer .seg { flex: 1; }
+/* The titles stay at the top while their group scrolls by. */
+.scroll:has(> .group) { scroll-padding-top: 32px; }
+.group > h3 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; height: 32px; padding: 0 20px; background: var(--bg); font-size: 13px; font-weight: 500; color: var(--dim); }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; height: 60px; padding: 0 20px; color: var(--mid); transition: background-color .15s, color .15s; }
 .row:hover, .row[aria-pressed='true'] { background: var(--raise); color: var(--fg); }
 .row[aria-pressed='true'] { background: var(--wash); box-shadow: inset 2px 0 0 var(--acc); }
@@ -319,8 +322,14 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .banner .live-panel > .grow { grid-column: 1 / -1; align-self: stretch; overflow: hidden auto; }
 .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .bar h2 { font-size: 20px; letter-spacing: -.03em; }
+.bar > .views { width: 220px; }
+/* As high as the switch next to it. The plus has some space of its own, so there is less on its side. */
+.bar > .btn { gap: 5px; height: 36px; padding: 0 18px 0 20px; }
 .column { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); }
+/* The title would cover the line below the tiles before it. */
+.group:has(> .tiles) > h3 { border-bottom: 1px solid var(--line); }
+.group:has(> .tiles) + .group { border-top: 1px solid var(--line); }
 .tile { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 24px 20px 18px; box-shadow: 1px 1px 0 var(--line); transition: background-color .15s; }
 .tile:hover, .tile[aria-pressed='true'] { background: var(--wash); }
 .tile[aria-pressed='true'] { box-shadow: 1px 1px 0 var(--line), inset 0 2px 0 var(--acc); }
@@ -346,6 +355,8 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .tabs .credit { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--dim); }
 .tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px; }
 .tools .line-input { margin: 0 8px; }
+/* With nothing before it, it lines up with what is below. */
+.tools > .sr:first-child + .line-input { margin-left: 0; }
 .table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; }
 .table thead th { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg); font-size: 13px; font-weight: 400; color: var(--dim); }
 .table :is(th, td) { padding: 0 12px 0 0; border-bottom: 1px solid var(--line); }

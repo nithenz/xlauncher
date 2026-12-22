@@ -11,8 +11,12 @@ const TALLEST = 420;
 const ENOUGH = 240;
 const TITLEBAR = 52;
 
+/** The picked choices, which is one at most in an ordinary list. */
+const pickedOf = <T extends string>(value: T | T[] | undefined): T[] => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
+
 interface Props<T extends string> {
-  value: T | undefined;
+  /** Several when each group has a picked choice of its own. */
+  value: T | T[] | undefined;
   choices: Choice<T>[];
   onChange: (value: T) => void;
   /** What a search looks through, like "versions". */
@@ -43,7 +47,8 @@ export function Select<T extends string>({ id, label, hint, icon, className = ''
     setOpen(false);
   }, []);
   const own = useId();
-  const text = hint ?? list.choices.find((c) => c.value === list.value)?.label;
+  const picked = pickedOf(list.value);
+  const text = hint ?? list.choices.filter((c) => picked.includes(c.value)).map((c) => c.label).join(', ');
   return (
     <>
       <button
@@ -80,8 +85,9 @@ function Menu<T extends string>({ value, choices, onChange, find, first, starred
   close: () => void;
   onClose: () => void;
 }) {
+  const picked = pickedOf(value);
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState(() => (first ? (choices.find((c) => c.value === value)?.group ?? first) : ''));
+  const [group, setGroup] = useState(() => (first ? (choices.find((c) => picked.includes(c.value))?.group ?? first) : ''));
   // Until something else is pointed at, that is the best match, or without a search the picked choice.
   const [at, setAt] = useState<number>();
   const menu = useRef<HTMLDivElement>(null);
@@ -96,7 +102,7 @@ function Menu<T extends string>({ value, choices, onChange, find, first, starred
   // A search shows every choice once, the best match first.
   const top = useMemo(() => (starred && !query ? starredPart(choices, starred) : []), [choices, starred, query]);
   const found = useMemo(() => [...top, ...filterChoices(group ? choices.filter((c) => c.group === group) : choices, query)], [top, choices, group, query]);
-  const active = Math.min(at ?? (query ? 0 : Math.max(0, found.findIndex((c) => c.value === value))), found.length - 1);
+  const active = Math.min(at ?? (query ? 0 : Math.max(0, found.findIndex((c) => picked.includes(c.value)))), found.length - 1);
   const sections = useMemo(() => {
     const all: { kind?: string; from: number; rows: Choice<T>[] }[] = [];
     found.forEach((choice, n) => {
@@ -114,7 +120,7 @@ function Menu<T extends string>({ value, choices, onChange, find, first, starred
     const choice = found[n];
     if (!choice) return;
     close();
-    if (choice.value !== value) onChange(choice.value);
+    if (!picked.includes(choice.value)) onChange(choice.value);
   };
   const star = (n: number) => {
     const choice = found[n];
@@ -239,7 +245,8 @@ function Menu<T extends string>({ value, choices, onChange, find, first, starred
         </header>
       )}
       <div
-        ref={list} id={`${id}-list`} role="listbox" aria-label={label ?? button.current?.labels[0]?.textContent} tabIndex={-1} aria-activedescendant={long ? undefined : current} hidden={!found.length}
+        ref={list} id={`${id}-list`} role="listbox" aria-label={label ?? button.current?.labels[0]?.textContent} aria-multiselectable={Array.isArray(value) || undefined}
+        tabIndex={-1} aria-activedescendant={long ? undefined : current} hidden={!found.length}
         onPointerMove={(e) => {
           const n = rowOf(e.target);
           if (n === undefined || n === active) return;
@@ -255,7 +262,7 @@ function Menu<T extends string>({ value, choices, onChange, find, first, starred
       >
         {sections.map(({ kind, from, rows }) => {
           const options = rows.map((choice, i) => (
-            <Row key={choice.value} id={`${id}-${from + i}`} n={from + i} choice={choice} active={from + i === active} picked={choice.value === value} starred={starred?.includes(choice.value)} />
+            <Row key={choice.value} id={`${id}-${from + i}`} n={from + i} choice={choice} active={from + i === active} picked={picked.includes(choice.value)} starred={starred?.includes(choice.value)} />
           ));
           return kind
             ? <div key={kind} role="group" aria-label={kind}><div className="kind" role="presentation">{kind}</div>{options}</div>

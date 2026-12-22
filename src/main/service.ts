@@ -16,6 +16,7 @@ import { instanceHash } from './core/instance-hash';
 import * as store from './core/instances';
 import * as java from './core/java';
 import { buildArguments, canQuickPlay, commandLines, nameParts, optionValue, prepare, TOKEN } from './core/launch';
+import { instanceLibraries } from './core/libraries';
 import { loaderSupports } from './core/loaders';
 import { instancePaths } from './core/locations';
 import { LogReader, parsePlain } from './core/logs';
@@ -42,6 +43,7 @@ const DEFAULTS: Settings = {
   compact: false,
   view: 'world',
   sort: 'played',
+  group: 'played',
   starredVersions: [],
   statusBar: false,
   ram: 4,
@@ -482,6 +484,12 @@ export class Service {
       if (found.kind === 'file') return shell.showItemInFolder(found.path);
       const problem = await shell.openPath(found.path);
       if (problem) throw new Error(problem);
+    },
+    libraries: (id) => instanceLibraries(store.getInstance(id)),
+    showLibrary: async (id, libraryId) => {
+      const found = (await instanceLibraries(store.getInstance(id))).libraries.find((l) => l.id === libraryId);
+      if (!found?.exists) throw new Error("That isn't there any more.");
+      shell.showItemInFolder(found.path);
     },
 
     importPack: async (path) => {

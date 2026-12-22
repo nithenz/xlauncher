@@ -71,7 +71,9 @@ export interface Settings {
   compact: boolean;
   view: 'world' | 'grid';
   /** What the library orders the instances by. */
-  sort: 'played' | 'created' | 'opened';
+  sort: 'played' | 'created' | 'opened' | 'version';
+  /** What the library divides the instances by. */
+  group: 'played' | 'loader' | 'version' | 'none';
   /** The Minecraft versions that are also at the top of the list of versions. */
   starredVersions: string[];
   /** Whether the narrow bar along the bottom of the window is shown. */
@@ -289,6 +291,30 @@ export interface InstancePath {
   exists: boolean;
 }
 
+/** A library the game starts with. */
+export interface GameLibrary {
+  /** Its full Maven name, such as "org.lwjgl:lwjgl:3.3.3:natives-macos". */
+  id: string;
+  group: string;
+  name: string;
+  version: string;
+  /** Which of its files this is, when there are several. */
+  classifier?: string;
+  /** What brings it along: "Minecraft", the name of the mod loader, or "XLauncher". */
+  from: string;
+  path: string;
+  /** Bytes, when known. */
+  size?: number;
+  /** Whether it has been downloaded. */
+  exists: boolean;
+}
+
+export interface LibraryList {
+  libraries: GameLibrary[];
+  /** False while the mod loader's own are missing, because it is only installed at the first launch. */
+  complete: boolean;
+}
+
 export type ProjectType = 'modpack' | 'mod' | 'resourcepack' | 'shader';
 
 export interface SearchQuery {
@@ -393,6 +419,9 @@ export interface Api {
   instancePaths(id: string): Promise<InstancePath[]>;
   /** Opens a folder, or shows a file in its folder. Takes the id of an entry from instancePaths. */
   showInstancePath(id: string, pathId: string): Promise<void>;
+  libraries(id: string): Promise<LibraryList>;
+  /** Shows a library in its folder. Takes the id of an entry from libraries. */
+  showLibrary(id: string, libraryId: string): Promise<void>;
 
   /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
   importPack(path?: string): Promise<Instance | null>;
@@ -448,7 +477,7 @@ export interface Api {
 export const API_METHODS: (keyof Api)[] = [
   'snapshot', 'setSettings', 'chooseGameDir', 'openGameDir', 'versions', 'versionInfo',
   'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'instanceHash', 'openFolder',
-  'instancePaths', 'showInstancePath',
+  'instancePaths', 'showInstancePath', 'libraries', 'showLibrary',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',

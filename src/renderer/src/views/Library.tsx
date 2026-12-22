@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { pinnedFirst, sortInstances } from '@shared/sort';
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { groupInstances, sortInstances, type InstanceGroup } from '@shared/sort';
 import type { Instance, Session, Settings, WorldList } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
@@ -21,17 +21,52 @@ const ViewSwitch = () => {
   );
 };
 
-const ORDERS: Choice<Settings['sort']>[] = [
-  { value: 'played', label: 'Last played (default)' },
-  { value: 'created', label: 'Last created' },
-  { value: 'opened', label: 'Last opened' },
+type Arrangement = `sort:${Settings['sort']}` | `group:${Settings['group']}`;
+const ARRANGEMENTS: Choice<Arrangement>[] = [
+  { value: 'sort:played', label: 'Last played (default)', group: 'Sort by' },
+  { value: 'sort:created', label: 'Last created', group: 'Sort by' },
+  { value: 'sort:opened', label: 'Last opened', group: 'Sort by' },
+  { value: 'sort:version', label: 'Game version', group: 'Sort by' },
+  { value: 'group:played', label: 'Played date (default)', group: 'Group by' },
+  { value: 'group:loader', label: 'Modloader', group: 'Group by' },
+  { value: 'group:version', label: 'Game version', group: 'Group by' },
+  { value: 'group:none', label: 'No group', group: 'Group by' },
 ];
 
-/** The instances in the picked order, with the pinned ones first, for the list and the grid. */
-function useSorted(): Instance[] {
+const midnight = () => new Date().setHours(0, 0, 0, 0);
+
+/** When today began. The launcher can stay open for days, so this changes at midnight. */
+function useToday(): number {
+  const [today, setToday] = useState(midnight);
+  useEffect(() => {
+    const timer = setInterval(() => setToday(midnight()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return today;
+}
+
+/** The instances in the picked order and groups, for the list and the grid, and all of them in the order they are shown. */
+function useArranged(): { groups: InstanceGroup[]; instances: Instance[] } {
   const instances = useStore((s) => s.instances);
   const sort = useStore((s) => s.settings.sort);
-  return useMemo(() => pinnedFirst(sortInstances(instances, sort)), [instances, sort]);
+  const group = useStore((s) => s.settings.group);
+  const today = useToday();
+  return useMemo(() => {
+    const groups = groupInstances(sortInstances(instances, sort), group, today);
+    return { groups, instances: groups.flatMap((g) => g.instances) };
+  }, [instances, sort, group, today]);
+}
+
+/** The buttons of the instances, in the order they are shown. */
+const itemsIn = (list: RefObject<HTMLElement | null>) => [...(list.current?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? [])];
+
+/** Finds the item above or below another one. A row that doesn't reach that far gives its last one. */
+function inNextRow(items: HTMLElement[], from: number, step: number): number {
+  const start = items[from];
+  let at = from;
+  while (items[at] && items[at]!.offsetTop === start!.offsetTop) at += step;
+  const row = items[at]?.offsetTop;
+  return row === undefined ? at : items.findLastIndex((item) => item.offsetTop === row && item.offsetLeft <= start!.offsetLeft);
 }
 
 function openTab(id: string, tab: Tab) {
@@ -50,7 +85,7 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
       const s = useStore.getState();
       if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || s.palette || s.dialog) return;
       const focused = document.activeElement ?? document.body;
-      const own = instances[[...(list.current?.children ?? [])].indexOf(focused)];
+      const own = instances[itemsIn(list).indexOf(focused as HTMLElement)];
       const instance = own ?? selected;
       const plays = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       const opens = !e.metaKey && !e.ctrlKey && (!!own || focused === document.body);
@@ -68,27 +103,29 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
 
 /**
  * The arrow keys pick another instance, unless something outside the list has the focus. Up and down go to the next row,
- * which in the grid is several instances further. Left and right are for the grid only.
+ * also when that is in another group. Left and right are for the grid only.
  */
 function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected: Instance) {
   const sort = useStore((s) => s.settings.sort);
+  const group = useStore((s) => s.settings.group);
 
   // Coming back to a long list, the selected instance may be further down. Opening it, pinning it or another order can move it too.
   useEffect(() => {
     list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [list, sort, selected.lastOpened, selected.pinned]);
+  }, [list, sort, group, selected.lastOpened, selected.pinned]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const items = [...(list.current?.children ?? [])] as HTMLElement[];
-      const across = items.filter((item) => item.offsetTop === items[0]!.offsetTop).length;
-      const step = { ArrowDown: across, ArrowUp: -across, ...(across > 1 && { ArrowRight: 1, ArrowLeft: -1 }) }[e.key];
       const s = useStore.getState();
+      const rows = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const step = rows ?? (s.settings.view === 'grid' ? { ArrowRight: 1, ArrowLeft: -1 }[e.key] : undefined);
       const focused = document.activeElement ?? document.body;
       const inList = !!list.current?.contains(focused);
       if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.dialog || !(inList || focused === document.body)) return;
       e.preventDefault();
-      const at = instances.findIndex((i) => i.id === selected.id) + step;
+      const items = itemsIn(list);
+      const from = instances.findIndex((i) => i.id === selected.id);
+      const at = rows ? inNextRow(items, from, rows) : from + step;
       const item = items[at];
       if (!instances[at] || !item) return;
       useStore.setState({ selected: instances[at].id });
@@ -113,17 +150,33 @@ const picks = (instance: Instance, on: boolean) => ({
   onDoubleClick: () => play(useStore.getState().selected),
 });
 
-/** The heading of the list and the grid, with the button that sorts both. */
+/** The heading of the list and the grid, with the button that sorts and groups both. */
 function Heading() {
   const count = useStore((s) => s.instances.length);
   const sort = useStore((s) => s.settings.sort);
+  const group = useStore((s) => s.settings.group);
   return (
     <>
       <h2>Instances <span className="count mono dim">{count}</span></h2>
-      <Select label="Sort by" icon={<SortIcon />} value={sort} choices={ORDERS} onChange={(v) => saveSettings({ sort: v })} />
+      <Select<Arrangement>
+        label="Sort and group" icon={<SortIcon />} value={[`sort:${sort}`, `group:${group}`]} choices={ARRANGEMENTS}
+        onChange={(v) => {
+          const [setting, by] = v.split(':');
+          saveSettings({ [setting!]: by });
+        }}
+      />
     </>
   );
 }
+
+/** The groups under their titles. Without groups, there is only what is in them. */
+const Groups = ({ groups, children }: { groups: InstanceGroup[]; children: (instances: Instance[], last: boolean) => ReactNode }) =>
+  groups.map(({ title, instances }, n) => {
+    const content = children(instances, n === groups.length - 1);
+    return title
+      ? <div key={title} role="group" aria-label={title} className="group"><h3>{title}</h3>{content}</div>
+      : <Fragment key="">{content}</Fragment>;
+  });
 
 export function Library() {
   const view = useStore((s) => s.settings.view);
@@ -227,7 +280,7 @@ function Activity({ instance }: { instance: Instance }) {
 }
 
 function World({ instance }: { instance: Instance }) {
-  const instances = useSorted();
+  const { groups, instances } = useArranged();
   const list = useRef<HTMLDivElement>(null);
   useEnter(list, instances, instance);
   useArrows(list, instances, instance);
@@ -240,7 +293,7 @@ function World({ instance }: { instance: Instance }) {
           <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
-          {instances.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}
+          <Groups groups={groups}>{(some) => some.map((i) => <Row key={i.id} instance={i} on={i.id === instance.id} />)}</Groups>
         </div>
         <footer><ViewSwitch /></footer>
       </aside>
@@ -363,6 +416,17 @@ function Tile({ instance, on }: { instance: Instance; on: boolean }) {
   );
 }
 
+const NewTile = () => (
+  <button type="button" className="tile" onClick={() => go({ page: 'new' })}>
+    <svg viewBox="0 0 400 400" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="9 9" className="dim">
+      <path d="M200 110 356 200 356 270 200 360 44 270 44 200Z" />
+      <path d="M44 200 200 290 356 200M200 290V360" />
+      <path strokeDasharray="none" d="M200 180v40M165 200h70" />
+    </svg>
+    <span><b>New instance</b><small>Or drop a modpack file here</small></span>
+  </button>
+);
+
 /** What the World view shows of an instance, side by side to fit above the grid. */
 const Banner = ({ instance }: { instance: Instance }) => (
   <section className="banner" aria-label="Selected instance">
@@ -377,7 +441,7 @@ const Banner = ({ instance }: { instance: Instance }) => (
 );
 
 function Grid({ instance }: { instance: Instance }) {
-  const instances = useSorted();
+  const { groups, instances } = useArranged();
   const tiles = useRef<HTMLDivElement>(null);
   useEnter(tiles, instances, instance);
   useArrows(tiles, instances, instance);
@@ -386,20 +450,18 @@ function Grid({ instance }: { instance: Instance }) {
       <Banner key={instance.id} instance={instance} />
       <div className="bar">
         <Heading />
-        <div style={{ width: 220 }}><ViewSwitch /></div>
+        <div className="views"><ViewSwitch /></div>
+        <button type="button" className="btn small" onClick={() => go({ page: 'new' })}>New instance<PlusIcon /></button>
       </div>
-      <div className="grow scroll">
-        <div className="tiles" ref={tiles}>
-          {instances.map((i) => <Tile key={i.id} instance={i} on={i.id === instance.id} />)}
-          <button type="button" className="tile" onClick={() => go({ page: 'new' })}>
-            <svg viewBox="0 0 400 400" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="9 9" className="dim">
-              <path d="M200 110 356 200 356 270 200 360 44 270 44 200Z" />
-              <path d="M44 200 200 290 356 200M200 290V360" />
-              <path strokeDasharray="none" d="M200 180v40M165 200h70" />
-            </svg>
-            <span><b>New instance</b><small>Or drop a modpack file here</small></span>
-          </button>
-        </div>
+      <div className="grow scroll" ref={tiles}>
+        <Groups groups={groups}>
+          {(some, last) => (
+            <div className="tiles">
+              {some.map((i) => <Tile key={i.id} instance={i} on={i.id === instance.id} />)}
+              {last && <NewTile />}
+            </div>
+          )}
+        </Groups>
       </div>
     </main>
   );
