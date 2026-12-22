@@ -12,6 +12,7 @@ import { Accounts, type Vault } from './core/auth';
 import * as content from './core/content';
 import { exists, folderSize, plainName, readJson, writeJson } from './core/files';
 import { ensureFiles, gate } from './core/http';
+import { instanceHash } from './core/instance-hash';
 import * as store from './core/instances';
 import * as java from './core/java';
 import { buildArguments, canQuickPlay, commandLines, nameParts, optionValue, prepare, TOKEN } from './core/launch';
@@ -460,6 +461,7 @@ export class Service {
       return sure;
     },
     instanceSize: (id) => folderSize(store.gameDir(store.getInstance(id).id)),
+    instanceHash: (id) => instanceHash(store.getInstance(id)),
     openFolder: async (id, sub = 'root') => {
       const names = { root: '', mods: 'mods', saves: 'saves', screenshots: 'screenshots', logs: 'logs' };
       if (!(sub in names)) return;
