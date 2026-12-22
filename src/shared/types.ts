@@ -32,6 +32,8 @@ export interface Instance {
   jvmArgs: string;
   created: number;
   lastPlayed?: number;
+  /** When it was last picked in the window, played or not. */
+  lastOpened?: number;
   lastWorld?: string;
   /** Seconds. */
   playtime: number;
@@ -63,6 +65,8 @@ export interface Settings {
   /** Draws text, controls and pictures a little smaller. */
   compact: boolean;
   view: 'world' | 'grid';
+  /** What the library orders the instances by. */
+  sort: 'played' | 'created' | 'opened';
   /** Whether the narrow bar along the bottom of the window is shown. */
   statusBar: boolean;
   ram: number;
@@ -293,6 +297,8 @@ export interface Api {
 
   createInstance(input: NewInstance): Promise<Instance>;
   updateInstance(id: string, patch: InstancePatch): Promise<void>;
+  /** Remembers that the instance was opened just now. */
+  markOpened(id: string): Promise<void>;
   duplicateInstance(id: string): Promise<Instance>;
   /** Asks first. Resolves to whether the instance was deleted. */
   deleteInstance(id: string): Promise<boolean>;
@@ -347,7 +353,7 @@ export interface Api {
 
 export const API_METHODS: (keyof Api)[] = [
   'snapshot', 'setSettings', 'chooseGameDir', 'versions', 'versionInfo',
-  'createInstance', 'updateInstance', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
+  'createInstance', 'updateInstance', 'markOpened', 'duplicateInstance', 'deleteInstance', 'instanceSize', 'openFolder',
   'instancePaths', 'showInstancePath',
   'importPack', 'exportPack', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'screenshots', 'openScreenshot',

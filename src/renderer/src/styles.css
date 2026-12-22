@@ -127,7 +127,8 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .quiet { display: inline-flex; align-items: center; height: 44px; padding: 0 12px; border-radius: var(--r2); font-weight: 500; color: var(--mid); transition: background-color .15s, color .15s; }
 .quiet.small { height: 36px; font-size: 13px; }
 .quiet.tiny { height: 32px; padding: 0 8px; font-size: 13px; }
-.quiet:hover:not(:disabled) { background: var(--raise); color: var(--fg); }
+.quiet.icon { justify-content: center; width: 32px; padding: 0; }
+.quiet:hover:not(:disabled), .quiet[aria-expanded='true'] { background: var(--raise); color: var(--fg); }
 .quiet:disabled { color: var(--dim); opacity: .55; }
 .quiet.accent, .quiet.accent:hover:not(:disabled) { color: var(--acc); }
 .play {
@@ -223,9 +224,10 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 
 /* Library, one world */
 .instances { flex: none; width: 300px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
-.instances > header { flex: none; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 12px 0 20px; }
+.instances > header { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 0 20px; }
 .instances h2 { font-size: 14px; font-weight: 500; }
 .instances header .quiet { gap: 4px; }
+.instances header .quiet:last-child { margin-left: auto; }
 .instances > footer { flex: none; display: flex; align-items: center; height: 64px; padding: 0 20px; border-top: 1px solid var(--line); }
 .instances footer .seg { flex: 1; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; height: 60px; padding: 0 20px; color: var(--mid); transition: background-color .15s, color .15s; }

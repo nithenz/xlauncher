@@ -16,6 +16,7 @@
   .quiet { height: 38px; }
   .quiet.small { height: 32px; font-size: 12px; }
   .quiet.tiny { height: 28px; font-size: 12px; }
+  .quiet.icon { width: 28px; }
   .play { height: 42px; padding: 0 16px; font-size: 15px; }
   .play .mono { font-size: 13px; }
   .play svg { width: 18px; height: 18px; }

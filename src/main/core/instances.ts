@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Instance, InstancePatch, NewInstance, Screenshot, World, WorldList } from '@shared/types';
+import { sortInstances } from '@shared/sort';
 import { LOADERS, SCENES } from '@shared/types';
 import { exists, plainName, readJson, writeJson } from './files';
 import { asMap, parseNbt } from './nbt';
@@ -30,8 +31,7 @@ export async function loadInstances(): Promise<void> {
 }
 
 /** Most recently played first, then newest first. */
-export const listInstances = (): Instance[] =>
-  [...all.values()].sort((a, b) => (b.lastPlayed ?? b.created) - (a.lastPlayed ?? a.created));
+export const listInstances = (): Instance[] => sortInstances([...all.values()], 'played');
 
 export function getInstance(id: string): Instance {
   const instance = all.get(id);
@@ -39,9 +39,15 @@ export function getInstance(id: string): Instance {
   return instance;
 }
 
+/** The latest save of each instance. They wait for each other, or an older one could be the last to finish. */
+const saves = new Map<string, Promise<void>>();
+
 export async function saveInstance(instance: Instance): Promise<void> {
-  all.set(instance.id, instance);
-  await writeJson(detailsFile(instance.id), instance);
+  const { id } = instance;
+  all.set(id, instance);
+  const save = (saves.get(id) ?? Promise.resolve()).catch(() => {}).then(() => writeJson(detailsFile(id), instance));
+  saves.set(id, save);
+  await save;
   changed();
 }
 
@@ -96,7 +102,7 @@ export async function createInstance(
 }
 
 export async function duplicateInstance(id: string): Promise<Instance> {
-  const { lastPlayed: _played, lastWorld: _world, ...source } = getInstance(id);
+  const { lastPlayed: _played, lastOpened: _opened, lastWorld: _world, ...source } = getInstance(id);
   const copy = await createInstance({ ...source, name: `${source.name} copy` }, { ...source, playtime: 0 });
   try {
     await cp(gameDir(id), gameDir(copy.id), { recursive: true, mode: constants.COPYFILE_FICLONE });
@@ -110,8 +116,17 @@ export async function duplicateInstance(id: string): Promise<Instance> {
 }
 
 export async function deleteInstance(id: string): Promise<void> {
-  await rm(folder(id), { recursive: true, force: true, maxRetries: 3 });
+  const instance = all.get(id);
+  // Gone from here first, so nothing saves it again while its folder is being deleted.
   all.delete(id);
+  try {
+    await saves.get(id)?.catch(() => {});
+    await rm(folder(id), { recursive: true, force: true, maxRetries: 3 });
+    saves.delete(id);
+  } catch (error) {
+    if (instance) all.set(id, instance);
+    throw error;
+  }
   changed();
 }
 
