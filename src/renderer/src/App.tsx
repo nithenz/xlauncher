@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { xl } from './api';
 import { sceneColor } from './chunk';
-import { attempt, dismiss, go, importPack, leaveField, openPalette, selectedInstance, showWorld, tabOf, TABS, useStore } from './store';
+import { attempt, dismiss, go, importPack, leaveField, openPalette, selectedInstance, tabOf, TABS, useStore } from './store';
 import { Face, Glyph, Key } from './ui';
 import { About } from './views/About';
 import { Discover } from './views/Discover';
@@ -76,7 +76,7 @@ function Titlebar() {
   return (
     // A click with the mouse leaves no focus behind, or the page wouldn't get Enter and the arrow keys.
     <header className="titlebar" onClick={(e) => e.detail && leaveField()}>
-      <button type="button" className="home" aria-label="Home" onClick={() => showWorld()}><Glyph size={20} /></button>
+      <button type="button" className="home" aria-label="Home" onClick={() => go({ page: 'library' })}><Glyph size={20} /></button>
       <nav aria-label="Main">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => go({ page: id })}>{label}</button>

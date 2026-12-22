@@ -21,6 +21,7 @@
   .play .mono { font-size: 13px; }
   .play svg { width: 18px; height: 18px; }
   .play:not(.compact) svg { width: 16px; height: 16px; }
+  .pin { min-width: 92px; height: 42px; }
   .play.compact { width: 176px; height: 48px; font-size: 16px; }
   .seg button { height: 32px; }
   .seg.small button { height: 28px; font-size: 12px; }
@@ -54,7 +55,7 @@
   .row .mono { font-size: 11px; }
   .row-art { width: 36px; height: 36px; }
   .facts, .stage-play { max-width: 270px; }
-  .stage-play > div { margin: 0 -8px; }
+  .stage-play > :last-child { margin: 0 -8px; }
   .stage-play .quiet { padding: 0 8px; }
   .facts { grid-template-columns: 88px 1fr; }
   .stage-art { width: min(560px, 57%); }

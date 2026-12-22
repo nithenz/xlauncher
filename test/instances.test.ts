@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exists } from '../src/main/core/files';
-import { createInstance, deleteInstance, detailsFile, duplicateInstance, folder, gameDir, getInstance, loadInstances, patchInstance } from '../src/main/core/instances';
+import { cleanPatch, createInstance, deleteInstance, detailsFile, duplicateInstance, folder, gameDir, getInstance, loadInstances, patchInstance } from '../src/main/core/instances';
 import { setRoot } from '../src/main/core/paths';
 
 const setup = { name: 'Petal Creek', scene: 'cherry', mc: '1.21.4', loader: 'fabric', ram: 4 } as const;
@@ -32,6 +32,16 @@ describe('saving instances', () => {
     const copy = await saved((await duplicateInstance(id, true)).id);
     expect(copy).not.toHaveProperty('lastPlayed');
     expect(copy).not.toHaveProperty('lastOpened');
+  });
+
+  it('keeps a pin when it is loaded again, and does not take it over to a copy', async () => {
+    const { id } = await createInstance(setup);
+    await patchInstance(id, cleanPatch({ pinned: true }));
+    await loadInstances();
+    expect(getInstance(id).pinned).toBe(true);
+    expect(await saved((await duplicateInstance(id, false)).id)).not.toHaveProperty('pinned');
+    await patchInstance(id, cleanPatch({ pinned: false }));
+    expect(getInstance(id).pinned).toBe(false);
   });
 
   it('copies the worlds only when asked to', async () => {

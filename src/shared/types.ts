@@ -37,6 +37,8 @@ export interface Instance {
   lastPlayed?: number;
   /** When it was last picked in the window, played or not. */
   lastOpened?: number;
+  /** Stays above the others in the list and the grid. */
+  pinned?: boolean;
   lastWorld?: string;
   /** Seconds. */
   playtime: number;
@@ -55,7 +57,7 @@ export interface NewInstance {
 }
 
 export type InstancePatch = Partial<
-  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs' | 'gameArgs'>
+  Pick<Instance, 'name' | 'scene' | 'ram' | 'java' | 'window' | 'jvmArgs' | 'gameArgs' | 'pinned'>
 >;
 
 export interface Settings {

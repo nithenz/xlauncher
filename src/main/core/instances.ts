@@ -57,7 +57,7 @@ export async function patchInstance(id: string, patch: Partial<Instance>): Promi
   return next;
 }
 
-/** Keeps only what the Options tab may change, and only sensible values. */
+/** Keeps only what the window may change, and only sensible values. */
 export function cleanPatch(patch: InstancePatch): InstancePatch {
   const out: InstancePatch = {};
   if (typeof patch.name === 'string' && patch.name.trim()) out.name = patch.name.trim().slice(0, 60);
@@ -67,6 +67,7 @@ export function cleanPatch(patch: InstancePatch): InstancePatch {
   if (patch.window && /^(default|fullscreen|\d{3,5}x\d{3,5})$/.test(patch.window)) out.window = patch.window;
   if (typeof patch.jvmArgs === 'string') out.jvmArgs = patch.jvmArgs.trim();
   if (typeof patch.gameArgs === 'string') out.gameArgs = patch.gameArgs.trim();
+  if (typeof patch.pinned === 'boolean') out.pinned = patch.pinned;
   return out;
 }
 
@@ -104,7 +105,7 @@ export async function createInstance(
 }
 
 export async function duplicateInstance(id: string, worlds: boolean): Promise<Instance> {
-  const { lastPlayed: _played, lastOpened: _opened, lastWorld: _world, ...source } = getInstance(id);
+  const { lastPlayed: _played, lastOpened: _opened, lastWorld: _world, pinned: _pinned, ...source } = getInstance(id);
   const copy = await createInstance({ ...source, name: copyName(source.name) }, { ...source, playtime: 0 });
   const saves = join(gameDir(id), 'saves');
   try {
