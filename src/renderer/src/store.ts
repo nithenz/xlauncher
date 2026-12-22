@@ -97,7 +97,12 @@ export function openInstance(id: string) {
   // Only the order of the list depends on it, so failing to save it is nothing to bother anyone with.
   xl.markOpened(id).catch(() => {});
 }
-/** Opens the given instance, or without one goes back to the selected one. */
+/** Shows an instance in the library, in the view that is on. */
+export function showInstance(id: string) {
+  openInstance(id);
+  set({ route: { page: 'library' }, palette: false });
+}
+/** Goes to the World view, with the given instance or else the selected one. */
 export function showWorld(id?: string) {
   if (id) openInstance(id);
   set({ route: { page: 'library' }, palette: false });
@@ -118,7 +123,7 @@ export const phaseOf = (session: Session | undefined) => (session && session.pha
 
 export function play(id: string, target?: { world?: string; server?: string }) {
   if (phaseOf(get().sessions[id]) !== 'idle' || installing(get().jobs, id)) return;
-  if (get().route.page !== 'instance') showWorld(id);
+  if (get().route.page !== 'instance') showInstance(id);
   void attempt(xl.launch(id, target));
 }
 export const stop = (id: string) => void attempt(xl.stop(id));
