@@ -117,7 +117,7 @@ export function LogFind({ log, lines, filter, onJump, onClose, children }: {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.isComposing || s.palette || s.aboutOpen) return;
+      if (e.isComposing || s.palette || s.dialog) return;
       const hotkey = (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey;
       // Other alphabets have their own letter on the key.
       const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace('Key', '').toLowerCase();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { versionLine } from '../format';
-import { go, openAbout, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showInstance, showWorld, stop, useStore } from '../store';
+import { go, openDialog, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showInstance, showWorld, stop, useStore } from '../store';
 import { Chunk, Key } from '../ui';
 
 interface Entry { id: string; run: () => void; content: ReactNode }
@@ -27,7 +27,7 @@ export function Palette() {
     { label: 'Discover modpacks and mods', key: <Key of="2" />, run: () => go({ page: 'discover' }) },
     { label: 'Open settings', key: <Key of="," />, run: () => go({ page: 'settings' }) },
     { label: `Switch to the ${dark ? 'light' : 'dark'} theme`, run: () => saveSettings({ theme: dark ? 'light' : 'dark' }) },
-    { label: 'About XLauncher', run: () => openAbout(true) },
+    { label: 'About XLauncher', run: () => openDialog('about') },
   ];
   // Without a search only the commands from the top matter, so instances stay in view.
   const commands = all.filter((c) => (q ? c.label.toLowerCase().includes(q) : true)).slice(0, q ? 7 : 4);

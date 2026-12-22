@@ -15,6 +15,9 @@ export type Route =
 export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
+/** What is open on top of the page. Forking has the instance it is about. */
+export type Dialog = 'about' | { fork: string };
+
 /** A link in a toast. */
 export interface ToastAction {
   label: string;
@@ -30,7 +33,9 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   back: Route;
   selected: string;
   palette: boolean;
-  aboutOpen: boolean;
+  dialog?: Dialog;
+  /** The instance that is being forked. */
+  forking?: string;
   toasts: { id: number; text: string; bad: boolean; action?: ToastAction }[];
 }
 
@@ -53,7 +58,6 @@ export const useStore = create<State>(() => ({
   back: { page: 'library' },
   selected: '',
   palette: false,
-  aboutOpen: false,
   toasts: [],
 }));
 
@@ -86,7 +90,8 @@ function stepTab(by: 1 | -1) {
   go({ page: TABS[(at + by + TABS.length) % TABS.length]![0] });
 }
 export const openPalette = (palette: boolean) => set({ palette });
-export const openAbout = (aboutOpen: boolean) => set({ aboutOpen, palette: false });
+export const openDialog = (dialog: Dialog) => set({ dialog, palette: false });
+export const closeDialog = () => set({ dialog: undefined });
 export const saveSettings = (patch: Partial<Settings>) => {
   set((s) => ({ settings: { ...s.settings, ...patch } }));
   void attempt(xl.setSettings(patch));
@@ -129,6 +134,15 @@ export function play(id: string, target?: { world?: string; server?: string }) {
 }
 export const stop = (id: string) => void attempt(xl.stop(id));
 
+/** Copies an instance and opens the copy. */
+export async function fork(id: string, worlds: boolean) {
+  if (get().forking) return;
+  set({ forking: id });
+  const copy = await attempt(xl.duplicateInstance(id, worlds));
+  set({ forking: undefined });
+  if (copy) go({ page: 'instance', id: copy.id, tab: 'Options' });
+}
+
 export function dismissSession(id: string) {
   set((s) => {
     const { [id]: _gone, ...sessions } = s.sessions;
@@ -152,11 +166,11 @@ export function leaveField() {
 }
 
 function command(name: Command) {
-  if (name === 'about') return openAbout(true);
+  if (name === 'about') return openDialog('about');
   if (!get().settings.onboarded) return;
   // The palette gives the focus back when it closes, so it has to find it where it was.
   if (name !== 'palette') leaveField();
-  set({ aboutOpen: false });
+  closeDialog();
   switch (name) {
     case 'library': return go({ page: 'library' });
     case 'world': return showWorld();

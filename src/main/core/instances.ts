@@ -4,7 +4,7 @@ import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Instance, InstancePatch, NewInstance, Screenshot, World, WorldList } from '@shared/types';
 import { sortInstances } from '@shared/sort';
-import { LOADERS, SCENES } from '@shared/types';
+import { copyName, LOADERS, SCENES } from '@shared/types';
 import { exists, plainName, readJson, writeJson } from './files';
 import { asMap, parseNbt } from './nbt';
 import { paths } from './paths';
@@ -103,11 +103,12 @@ export async function createInstance(
   return instance;
 }
 
-export async function duplicateInstance(id: string): Promise<Instance> {
+export async function duplicateInstance(id: string, worlds: boolean): Promise<Instance> {
   const { lastPlayed: _played, lastOpened: _opened, lastWorld: _world, ...source } = getInstance(id);
-  const copy = await createInstance({ ...source, name: `${source.name} copy` }, { ...source, playtime: 0 });
+  const copy = await createInstance({ ...source, name: copyName(source.name) }, { ...source, playtime: 0 });
+  const saves = join(gameDir(id), 'saves');
   try {
-    await cp(gameDir(id), gameDir(copy.id), { recursive: true, mode: constants.COPYFILE_FICLONE });
+    await cp(gameDir(id), gameDir(copy.id), { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (from) => worlds || from !== saves });
     const content = await readJson(contentFile(id));
     if (content) await writeJson(contentFile(copy.id), content);
   } catch (error) {

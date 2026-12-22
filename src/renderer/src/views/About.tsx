@@ -1,18 +1,14 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { xl } from '../api';
-import { attempt, openAbout, useStore } from '../store';
-import { Chunk } from '../ui';
+import { attempt, useStore } from '../store';
+import { Chunk, Modal } from '../ui';
 
 export function About() {
   const facts = useStore((s) => s.about);
   const [copied, setCopied] = useState(false);
-  const box = useRef<HTMLDialogElement>(null);
-  // A modal dialog keeps the focus inside, closes on Escape and gives the focus back.
-  useEffect(() => box.current?.showModal(), []);
-  const close = () => box.current?.close();
   return (
-    <dialog ref={box} className="about" aria-labelledby="about-title" onClose={() => openAbout(false)} onClick={(e) => e.target === e.currentTarget && close()}>
-      <div>
+    <Modal title="about-title" className="about">
+      {(close) => (<>
         <Chunk scene="meadow" />
         <h1 id="about-title">XLauncher</h1>
         <dl className="facts">
@@ -28,7 +24,7 @@ export function About() {
           })}>{copied ? 'Copied' : 'Copy details'}</button>
           <button type="button" className="btn pri" onClick={close}>Close</button>
         </div>
-      </div>
-    </dialog>
+      </>)}
+    </Modal>
   );
 }
