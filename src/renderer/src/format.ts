@@ -38,9 +38,15 @@ export function bytes(n: number): string {
   return n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
+const display = (max: number, part: number) => `calc(${Math.round(max * part)}px * var(--title))`;
+
 /** Big display type that steps down for long names, and once more in the compact interface. */
 export const titleSize = (name: string, max: number) =>
-  `calc(${Math.round(max * (name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48))}px * var(--title))`;
+  display(max, name.length <= 14 ? 1 : name.length <= 22 ? 0.8 : name.length <= 34 ? 0.62 : 0.48);
+
+/** The same for a single word, like the name of a player. It has nowhere to wrap, so it steps down sooner and stays on one line. */
+export const wordSize = (word: string, max: number) =>
+  display(max, word.length <= 8 ? 1 : word.length <= 11 ? 0.8 : word.length <= 14 ? 0.62 : 0.48);
 
 /** Where some text is in a line, in any case. Gives the start and end of each place. */
 export const occurrences = (line: string, text: string): [number, number][] =>

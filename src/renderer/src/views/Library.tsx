@@ -1,14 +1,15 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { groupInstances, sortInstances, type InstanceGroup } from '@shared/sort';
 import type { Instance, Session, Settings, World as SavedWorld, WorldList } from '@shared/types';
-import { LOADER_NAMES } from '@shared/types';
+import { LIBRARY_THEMES, LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
 import type { Choice } from '../filter';
-import { clock, dayTime, javaLabel, played, titleSize, versionLine } from '../format';
+import { clock, dayTime, javaLabel, played, titleSize, versionLine, wordSize } from '../format';
 import { Select } from '../select';
 import {
   deselect, dismissSession, go, installing, isBusy, nextInstance, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
 } from '../store';
+import { knownTheme, LIBRARY_LOOKS, lightDark, lookOf } from '../themes';
 import {
   ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useEscape, useMac, worldColor,
 } from '../ui';
@@ -285,28 +286,62 @@ function Activity({ instance }: { instance: Instance }) {
   );
 }
 
-/** The worlds of the instances that were played last, side by side with the latest in front. */
-function OverviewArt() {
+/** The worlds of the instances that were played last, the latest first. */
+function useLatestWorlds() {
   const instances = useStore((s) => s.instances);
+  return useMemo(() => sortInstances(instances, 'played').slice(0, 3).map((i) => i.scene), [instances]);
+}
+
+/** The worlds of the library's theme, or else of the instances that were played last, side by side with the first in front. */
+function OverviewArt() {
+  const theme = useStore((s) => s.settings.libraryTheme);
+  const latest = useLatestWorlds();
   return (
-    <div className="stage-art">
+    // Another theme comes up from the ground like another instance does.
+    <div key={theme} className="stage-art">
       <div className="rise">
         <div className="cluster float">
-          {sortInstances(instances, 'played').slice(0, 3).map((i) => <Chunk key={i.id} scene={i.scene} />)}
+          {(lookOf(theme).art ?? latest).map((scene, n) => <Chunk key={n} scene={scene} />)}
         </div>
       </div>
     </div>
   );
 }
 
-/** The whole library in a few numbers, and the ways on from here. */
+/** The themes of the library to pick from. Settings has them too. */
+function Themes() {
+  const picked = useStore((s) => knownTheme(s.settings.libraryTheme));
+  const [latest = 'meadow'] = useLatestWorlds();
+  return (
+    <div className="library-themes" role="group" aria-label="Library theme">
+      <span aria-hidden="true">Theme</span>
+      {LIBRARY_THEMES.map((id) => {
+        const { name, art, color } = LIBRARY_LOOKS[id];
+        return (
+          <button
+            key={id} type="button" className="in-world" style={color ? ({ '--world': lightDark(color) } as CSSProperties) : worldColor(latest)}
+            aria-pressed={id === picked}
+            onClick={(e) => {
+              saveSettings({ libraryTheme: id });
+              // A click with the mouse leaves no focus behind, or the arrow keys wouldn't pick an instance.
+              if (e.detail) e.currentTarget.blur();
+            }}
+          ><Chunk scene={art?.[0] ?? latest} />{name}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The whole library in a few numbers, and the ways on from here. Whoever is signed in is greeted by name. */
 function OverviewInfo({ size }: { size: number }) {
   const instances = useStore((s) => s.instances);
+  const player = useStore((s) => s.accounts.find((a) => a.active)?.name);
   const next = useStore(nextInstance);
   const last = Math.max(...instances.map((i) => i.lastPlayed ?? 0));
   return (
     <>
-      <h1 style={{ fontSize: titleSize('Library', size) }}><span>Library</span></h1>
+      <h1 style={{ fontSize: player ? wordSize(player, size) : titleSize('Library', size) }}><span>{player ? `Hello, ${player}` : 'Library'}</span></h1>
       <dl className="facts">
         <dt>Instances</dt><dd className="mono">{instances.length}</dd>
         <dt>Played</dt><dd className="mono">{played(instances.reduce((sum, i) => sum + i.playtime, 0)) || 'Not yet'}</dd>
@@ -392,7 +427,10 @@ function World({ instance }: { instance?: Instance }) {
         <main key="overview" className="stage" aria-label="Overview">
           <OverviewArt />
           <div className="stage-info"><OverviewInfo size={76} /></div>
-          <RecentWorlds />
+          <div className="stage-foot">
+            <RecentWorlds />
+            <Themes />
+          </div>
         </main>
       )}
     </div>

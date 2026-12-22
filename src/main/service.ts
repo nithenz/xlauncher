@@ -8,6 +8,7 @@ import type {
   Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
 } from '@shared/types';
 import { LOADERS } from '@shared/types';
+import { fromAccent } from './core/accents';
 import { Accounts, type Vault } from './core/auth';
 import * as content from './core/content';
 import { exists, folderSize, plainName, readJson, writeJson } from './core/files';
@@ -29,19 +30,21 @@ import { drawFace } from './face';
 import { BUILD_FILE, fingerprint } from './fingerprint';
 
 interface Config {
-  settings?: Partial<Settings>;
+  /** Older versions had an accent color, where there are themes now. */
+  settings?: Partial<Settings> & { accent?: string };
   gameDir?: string;
-  /** Set since there is an accent that follows the world. */
+  /** Written by the versions that had an accent that follows the world. */
   worldAccent?: true;
 }
 
 const DEFAULTS: Settings = {
   mode: 'default',
   theme: 'dark',
-  accent: 'world',
+  adaptiveColors: true,
   corners: 'squared',
   compact: false,
   view: 'world',
+  libraryTheme: 'worlds',
   sort: 'played',
   group: 'played',
   starredVersions: [],
@@ -120,9 +123,10 @@ export class Service {
     this.build = await readBuild().catch(() => this.build);
     const config = await readJson<Config>(this.configFile);
     const memory = Math.round(os.totalmem() / 1024 ** 3);
-    this.settings = { ...DEFAULTS, ram: Math.max(2, Math.min(4, Math.floor(memory / 2))), ...config?.settings };
+    const { accent, ...saved } = config?.settings ?? {};
     // Black and white used to be what everyone started with, so an older file doesn't say it was picked.
-    if (!config?.worldAccent && this.settings.accent === 'mono') this.settings.accent = DEFAULTS.accent;
+    const picked = accent === 'mono' && !config?.worldAccent ? undefined : accent;
+    this.settings = { ...DEFAULTS, ram: Math.max(2, Math.min(4, Math.floor(memory / 2))), ...fromAccent(picked), ...saved };
     await setRoot(config?.gameDir ?? this.defaultDir).catch(() => setRoot(this.defaultDir));
     await store.loadInstances();
     await this.accounts.load();
@@ -139,7 +143,7 @@ export class Service {
   }
 
   private saveConfig() {
-    return writeJson(this.configFile, { settings: this.settings, gameDir: paths.root, worldAccent: true } satisfies Config);
+    return writeJson(this.configFile, { settings: this.settings, gameDir: paths.root } satisfies Config);
   }
 
   private async countPlaytime(): Promise<void> {

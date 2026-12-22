@@ -12,8 +12,8 @@ export type Route =
   | { page: 'settings' }
   | { page: 'new' };
 
-/** The tabs in the title bar, in order. */
-export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['settings', 'Settings']] as const;
+/** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
+export const TABS = [['library', 'Library'], ['discover', 'Discover']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
 /** What is open on top of the page. Forking has the instance it is about. */
@@ -86,10 +86,11 @@ export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise
 
 export const go = (route: Route) => set((s) => ({ route, back: s.route.page === 'new' ? s.back : s.route, palette: false }));
 export const goBack = () => go(get().back);
-/** Goes to the tab next to the current one, and around at the ends. */
+/** Goes to the tab next to the current one, and around at the ends. From a page that is no tab, it goes to the first or the last one. */
 function stepTab(by: 1 | -1) {
   const at = TABS.findIndex(([id]) => id === tabOf(get().route));
-  go({ page: TABS[(at + by + TABS.length) % TABS.length]![0] });
+  const to = at < 0 ? (by > 0 ? 0 : TABS.length - 1) : (at + by + TABS.length) % TABS.length;
+  go({ page: TABS[to]![0] });
 }
 export const openPalette = (palette: boolean) => set({ palette });
 export const openDialog = (dialog: Dialog) => set({ dialog, palette: false });

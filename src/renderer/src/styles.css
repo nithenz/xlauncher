@@ -23,6 +23,7 @@
   --pick-on: var(--invfg);
   --edge: var(--line2);
   --glow: transparent;
+  --glow2: transparent;
   --strength: 15%;
   --ring: 60%;
   --r: 0px;
@@ -53,22 +54,18 @@
   color-scheme: light;
 }
 :root[data-corners='rounded'] { --r: 12px; --r2: 7px; }
-/* The accent is worked out again inside .in-world, so a world keeps its own color next to others. */
-:root[data-accent='world'], :root[data-accent='world'] .in-world { --acc: var(--world); --on: light-dark(#fff, #000); }
+/* Adaptive colors are worked out again inside .in-world, so a world keeps its own color next to others. */
+:root:not([data-colors='none']), :root[data-colors='adaptive'] .in-world { --acc: var(--world); --on: light-dark(#fff, #000); }
 :root, .in-world { --focus: color-mix(in srgb, var(--acc) var(--ring), transparent); }
-:root:not([data-accent='mono']), :root:not([data-accent='mono']) .in-world {
+:root:not([data-colors='none']), :root[data-colors='adaptive'] .in-world {
   --wash: color-mix(in srgb, var(--acc) var(--strength), var(--bg));
   --pick: var(--wash);
   --pick-on: var(--acc);
   --edge: color-mix(in oklab, var(--acc) 50%, var(--line2));
   --glow: color-mix(in oklab, var(--world) 26%, transparent);
 }
-:root[data-accent='lime'] { --acc: #c6f24e; --on: #000; }
-:root[data-accent='orange'] { --acc: #ff8a3d; --on: #000; }
-:root[data-accent='blue'] { --acc: #6aa5ff; --on: #000; }
-:root[data-theme='light'][data-accent='lime'] { --acc: #3d6b00; --on: #fff; }
-:root[data-theme='light'][data-accent='orange'] { --acc: #b84a00; --on: #fff; }
-:root[data-theme='light'][data-accent='blue'] { --acc: #0b57d0; --on: #fff; }
+/* A theme of the library has a second light, where there is color at all. */
+:root:not([data-colors='none']) { --glow2: color-mix(in oklab, var(--world2, transparent) 24%, transparent); }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -135,7 +132,7 @@ input[type='range'] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .quiet.accent, .quiet.accent:hover:not(:disabled) { color: var(--acc); }
 .link { font-weight: 500; color: var(--acc); }
 /* Black and white has no color to tell a link by. */
-.link:hover, :root[data-accent='mono'] .link { text-decoration: underline; text-underline-offset: 3px; }
+.link:hover, :root[data-colors='none'] .link { text-decoration: underline; text-underline-offset: 3px; }
 .play {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 18px; width: 100%;
   border-radius: var(--r2); background: var(--acc); color: var(--on); font-size: 17px; font-weight: 600; letter-spacing: -.02em; transition: opacity .15s;
@@ -200,7 +197,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
   flex: none; display: flex; align-items: center; gap: 20px; height: 52px; padding: 0 12px 0 20px;
   border-bottom: 1px solid var(--line); background: var(--bg); -webkit-app-region: drag;
 }
-.titlebar > :is(.home, nav, .search, .who) { -webkit-app-region: no-drag; }
+.titlebar > :is(.home, nav, .search, .gear, .who) { -webkit-app-region: no-drag; }
 .mac .titlebar { padding-left: 100px; }
 .app:not(.mac) .titlebar { padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 12px); }
 /* A square as high as the bar. The margins keep the logo and the tabs where they would be without it. */
@@ -214,7 +211,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .titlebar nav button:focus-visible { outline-offset: -6px; }
 .titlebar nav [aria-current] { color: var(--fg); box-shadow: inset 0 -2px 0 var(--acc); }
 .search { display: flex; align-items: center; gap: 10px; width: 320px; min-width: 0; flex-shrink: 1; height: 36px; padding: 0 10px; border: 1px solid var(--line2); border-radius: var(--r2); color: var(--mid); font-size: 13px; transition: background-color .15s; }
-.home:hover, .search:hover, .who:hover { background: var(--raise); }
+/* Closer to the account than to the search: both are about the person. */
+.gear { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: -12px; border-radius: var(--r2); color: var(--mid); transition: background-color .15s, color .15s; }
+.home:hover, .search:hover, .gear:hover, .who:hover { background: var(--raise); }
+.gear:hover { color: var(--fg); }
+.gear[aria-current] { background: var(--wash); color: var(--acc); }
 .who { display: flex; align-items: center; gap: 10px; height: 36px; max-width: 190px; padding: 0 8px; border-radius: var(--r2); font-weight: 500; }
 .face { flex: none; display: block; image-rendering: pixelated; border-radius: calc(var(--r2) / 2); }
 
@@ -254,7 +255,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .row[aria-pressed='true'] .mono { color: var(--fg); }
 .row .mono.busy, .tile .busy { color: var(--acc); }
 .row .mono.good { color: var(--green); }
-.stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; overflow: hidden auto; background: radial-gradient(circle at 72% 40%, var(--glow), transparent 62%); }
+.stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; overflow: hidden auto; background: radial-gradient(circle at 72% 40%, var(--glow), transparent 62%), radial-gradient(circle at 100% 0, var(--glow2), transparent 46%); }
 .stage-info { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 24px; width: min(420px, 52%); padding: 36px 0 0 40px; }
 .stage h1 { display: flex; align-items: flex-end; min-height: 1.88em; line-height: .94; letter-spacing: -.055em; text-wrap: balance; overflow-wrap: anywhere; }
 .facts { max-width: 300px; display: grid; grid-template-columns: 96px 1fr; border-bottom: 1px solid var(--line); }
@@ -274,6 +275,16 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .stage-art .cluster img:nth-child(2) { left: 0; top: 6%; }
 .stage-art .cluster img:nth-child(3) { right: 0; top: 6%; }
 .stage-art .cluster img:only-child { left: 0; bottom: 0; width: 100%; }
+/* Under the overview: the worlds to go back to, and below them the themes. The worlds above make room for both. */
+.stage-foot { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 12px; margin: 0 24px 16px; }
+.stage-foot > .glass { margin: 0; }
+.stage:has(> .stage-foot) .stage-art { width: min(590px, 60%); max-height: calc(100% - 100px); }
+.library-themes { display: flex; align-items: center; gap: 4px; padding-left: 20px; }
+.library-themes > span { margin-right: 12px; font-size: 13px; color: var(--dim); }
+.library-themes button { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 6px; border: 1px solid transparent; border-radius: var(--r2); font-size: 13px; font-weight: 500; color: var(--mid); white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s; }
+.library-themes button:hover { background: var(--raise); color: var(--fg); }
+.library-themes button[aria-pressed='true'] { border-color: var(--edge); background: var(--wash); color: var(--fg); }
+.library-themes img { width: 26px; height: 26px; }
 .ghost { position: absolute; inset: 0; filter: grayscale(1); opacity: .2; }
 .glass { position: relative; z-index: 2; flex: none; margin: 0 24px 24px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--glass); backdrop-filter: blur(22px) saturate(1.5); }
 .glass:has(> .failed) { border-color: color-mix(in srgb, var(--red) 55%, transparent); }
@@ -304,7 +315,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Library, grid. The banner has the same parts as .stage, next to each other. */
-.banner { flex: none; display: flex; gap: 24px; height: 330px; padding: 24px 24px 24px 32px; border-bottom: 1px solid var(--line); background: radial-gradient(ellipse 560px 300px at 52% 50%, var(--glow), transparent); }
+.banner { flex: none; display: flex; gap: 24px; height: 330px; padding: 24px 24px 24px 32px; border-bottom: 1px solid var(--line); background: radial-gradient(ellipse 560px 300px at 52% 50%, var(--glow), transparent), radial-gradient(ellipse 420px 260px at 66% 0, var(--glow2), transparent); }
 .banner-info { flex: 0 1 440px; min-width: 330px; display: flex; flex-direction: column; justify-content: space-between; }
 .banner h1 { line-height: .98; letter-spacing: -.05em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .16em; }
 .banner .facts { max-width: none; grid-template: auto auto / none; grid-auto-flow: column; grid-auto-columns: auto; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -522,10 +533,7 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .pair { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .pair:has(> .switch) { min-height: 38px; }
 .pair > .actions { flex: none; }
-.accents { display: flex; gap: 8px; }
-.accents button { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line2); border-radius: var(--r2); }
-.accents [aria-pressed='true'] { border-color: var(--fg); }
-.accents span { width: 20px; height: 20px; border-radius: calc(var(--r2) / 2); }
+.pair > .select { flex: none; width: 160px; }
 .person { display: flex; align-items: center; gap: 14px; min-height: 60px; border-bottom: 1px solid var(--line); }
 .person p { font-size: 15px; font-weight: 500; }
 .person p + p { font-size: 13px; font-weight: 400; color: var(--mid); }
