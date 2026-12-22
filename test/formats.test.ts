@@ -69,6 +69,21 @@ describe('modpacks', () => {
   });
 });
 
+it('knows the level of lines that libraries write past the log', () => {
+  const lines: LogLine[] = [];
+  const reader = new LogReader((l) => lines.push(l));
+  reader.write([
+    '[18:51:22] [Render thread/INFO]: Found unifont_jp_patch-17.0.01.hex, loading',
+    '[mvk-warn] VK_ERROR_FEATURE_NOT_PRESENT: Metal does not support disabling primitive restart.',
+    '[mvk-info] MoltenVK version 1.4.1',
+    'WARNING: A restricted method in java.lang.System has been called',
+    'Note: nothing to see here',
+    '[18:51:23] [Render thread/WARN]: Signaling authentication rejected',
+    'java.util.concurrent.CompletionException: MinecraftClientHttpException[status=401]',
+  ].join('\n') + '\n');
+  expect(lines.map((l) => l.level)).toEqual(['INFO', 'WARN', 'INFO', 'WARN', 'INFO', 'WARN', 'WARN']);
+});
+
 it('reads mod details from every loader\'s format', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'xl-'));
   const make = async (name: string, entries: Record<string, string>) => {

@@ -1,14 +1,45 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Account, Instance, Scene, SignInEvent } from '@shared/types';
 import { message, xl } from './api';
 import { chunkUrl } from './chunk';
-import { attempt, installing, phaseOf, play, stop, useStore } from './store';
+import { attempt, installing, phaseOf, play, stop, toast, useStore } from './store';
 
 export const Chunk = ({ scene, className }: { scene: Scene; className?: string }) => (
   <img src={chunkUrl(scene)} alt="" className={className} draggable={false} />
 );
 
 export const useMac = () => useStore((s) => s.platform === 'darwin');
+
+/** Whether to show paths and technical details. */
+export const useAdvanced = () => useStore((s) => s.settings.mode !== 'default');
+
+/** Loads something and loads it again when asked or when a dependency changes. */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | undefined, () => void] {
+  const [value, setValue] = useState<T>();
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void attempt(load()).then((v) => live && v !== undefined && setValue(v));
+    return () => void (live = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, round]);
+  return [value, useCallback(() => setRound((n) => n + 1), [])];
+}
+
+/** A path with its last part standing out, a button to copy it and one to get there. */
+export function PathLine({ name, path, missing, open }: { name: string; path: string; missing?: boolean; open?: { label: string; run: () => Promise<void> } }) {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
+  return (
+    <div className="path">
+      <span className="grow mono selectable"><span>{path.slice(0, cut)}</span>{path.slice(cut)}</span>
+      {missing && <span className="dim">Not there yet</span>}
+      <button type="button" className="quiet tiny" aria-label={`Copy path: ${name}`} onClick={() => void attempt(xl.copyText(path).then(() => toast('Path copied.')))}>Copy</button>
+      {open && (
+        <button type="button" className="quiet tiny" disabled={missing} aria-label={`${open.label}: ${name}`} onClick={() => void attempt(open.run)}>{open.label}</button>
+      )}
+    </div>
+  );
+}
 
 /** Writes a shortcut the way the computer it runs on does. */
 export function Key({ of }: { of: string }) {
@@ -20,6 +51,9 @@ export interface Option<T extends string> {
   value: T;
   label: string;
   disabled?: boolean;
+  /** Shown after the label when there is something to count. */
+  count?: number;
+  tone?: 'warn' | 'bad';
 }
 
 export function Segmented<T extends string>(props: {
@@ -33,7 +67,7 @@ export function Segmented<T extends string>(props: {
     <div role="group" aria-label={props.label} className={`seg ${props.className ?? ''}`}>
       {props.options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === props.value} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
-          {o.label}
+          {o.label}{!!o.count && <span className={`mono ${o.tone ?? ''}`}>{o.count}</span>}
         </button>
       ))}
     </div>

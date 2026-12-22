@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Loader } from '@shared/types';
+import type { Instance, Loader } from '@shared/types';
 import { exists, joinInside, readJson, writeJson } from './files';
 import { ensureFiles, fetchCached, fetchJson } from './http';
 import { mavenPath, saveVersionJson, type VersionJson } from './meta';
@@ -87,9 +87,11 @@ export async function fullLoaderVersion(loader: Loader, mc: string, version: str
   return loader === 'neoforge' && mc === '1.20.1' && !version.startsWith('1.20.1-') ? `1.20.1-${version}` : version;
 }
 
+const fabricId = (mc: string, version: string) => `fabric-loader-${version}-${mc}`;
+
 /** Fabric only needs a version file. Returns the id to launch. */
 export async function installFabric(mc: string, version: string, signal?: AbortSignal): Promise<string> {
-  const id = `fabric-loader-${version}-${mc}`;
+  const id = fabricId(mc, version);
   if (!(await exists(paths.versionJson(id)))) {
     await saveVersionJson(await fetchJson<VersionJson>(`${FABRIC}/loader/${mc}/${version}/profile/json`, { signal }));
   }
@@ -102,6 +104,13 @@ const indexFile = () => join(paths.versions, 'installed-loaders.json');
 export async function installedForge(loader: 'forge' | 'neoforge', version: string): Promise<string | undefined> {
   const id = (await readJson<Record<string, string>>(indexFile()))?.[`${loader}:${version}`];
   return id && (await exists(paths.versionJson(id))) ? id : undefined;
+}
+
+/** The version id an instance launches with. Nothing when its loader isn't installed yet. */
+export async function installedId({ mc, loader, loaderVersion }: Pick<Instance, 'mc' | 'loader' | 'loaderVersion'>): Promise<string | undefined> {
+  if (loader === 'vanilla') return mc;
+  if (!loaderVersion) return undefined;
+  return loader === 'fabric' ? fabricId(mc, loaderVersion) : installedForge(loader, loaderVersion);
 }
 
 function installerUrl(loader: 'forge' | 'neoforge', version: string): string {

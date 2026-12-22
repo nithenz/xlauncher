@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import type { Runtime, Settings as SettingsType } from '@shared/types';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
+import type { Instance, Runtime, Settings as SettingsType } from '@shared/types';
 import { xl } from '../api';
+import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
-import { Face, Memory, Segmented, SignIn, Switch, WindowSizeSelect } from '../ui';
+import { Face, Memory, PathLine, Segmented, SignIn, Switch, useAdvanced, useLoad, WindowSizeSelect } from '../ui';
 
 const K = '#000', W = '#fff', k = '#ededed', w = '#0a0a0a';
 const THEMES: [SettingsType['theme'], string, string, string, string, string][] = [
@@ -23,10 +24,9 @@ export function Settings() {
   const light = document.documentElement.dataset.theme === 'light';
   const bar = platform === 'darwin' ? 'menu bar' : 'tray';
 
-  const usedBy = (r: Runtime) => {
+  const users = (r: Runtime) => {
     const newest = runtimes?.find((x) => x.managed && x.major === r.major)?.id === r.id;
-    const n = instances.filter((i) => i.java === r.id || (i.java === 'auto' && newest && i.javaMajor === r.major)).length;
-    return n === 1 ? '1 instance' : `${n} instances`;
+    return instances.filter((i) => i.java === r.id || (i.java === 'auto' && newest && i.javaMajor === r.major));
   };
   const toggles: [keyof SettingsType, string][] = [
     ['checkFiles', 'Check game files before launch'], ['tray', `Keep XLauncher in the ${bar}`], ['openConsole', 'Open the console'],
@@ -74,6 +74,11 @@ export function Settings() {
               <span>Bottom bar</span>
               <Switch label="Bottom bar" on={settings.statusBar} onChange={(statusBar) => saveSettings({ statusBar })} />
             </div>
+            <div className="pair">
+              <span>View mode</span>
+              <Segmented label="View mode" className="small" value={settings.mode} onChange={(mode) => saveSettings({ mode })}
+                options={[{ value: 'default', label: 'Default' }, { value: 'advanced', label: 'Advanced' }]} />
+            </div>
           </section>
           <section>
             <h2>Accounts</h2>
@@ -114,15 +119,7 @@ export function Settings() {
                   <th scope="col" style={{ width: '20%' }}>Used by</th><th scope="col" style={{ width: 80 }}><span className="sr">Remove</span></th>
                 </tr></thead>
                 <tbody>
-                  {runtimes.map((r) => (
-                    <tr key={r.id}>
-                      <th scope="row">Java {r.major}</th>
-                      <td className="mono clip" title={r.build}>{r.build}</td>
-                      <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
-                      <td>{usedBy(r)}</td>
-                      <td className="end"><button type="button" className="quiet tiny" aria-label={`Remove Java ${r.major}`} onClick={() => void attempt(xl.removeRuntime(r.id)).then(reload)}>Remove</button></td>
-                    </tr>
-                  ))}
+                  {runtimes.map((r) => <RuntimeRow key={r.id} runtime={r} users={users(r)} onRemoved={reload} />)}
                 </tbody>
               </table>
             ) : runtimes && <p className="mid">None yet. The right one is downloaded when you first play a version.</p>}
@@ -155,5 +152,58 @@ export function Settings() {
         </div>
       </div>
     </main>
+  );
+}
+
+function RuntimeRow({ runtime: r, users, onRemoved }: { runtime: Runtime; users: Instance[]; onRemoved: () => void }) {
+  const platform = useStore((s) => s.platform);
+  const advanced = useAdvanced();
+  const [open, setOpen] = useState(false);
+  const details = useId();
+  const shown = advanced && open;
+  return (
+    <>
+      {/* The button in the first cell is for the keyboard. Its clicks arrive here like any other in the row. */}
+      <tr className={advanced ? 'opens' : undefined} onClick={advanced ? () => setOpen(!open) : undefined}>
+        <th scope="row">
+          {advanced ? (
+            <button type="button" className="opener" aria-expanded={open} aria-controls={shown ? details : undefined}>
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 1 4 4-4 4" /></svg>
+              Java {r.major}
+            </button>
+          ) : `Java ${r.major}`}
+        </th>
+        <td className="mono clip" title={r.build}>{r.build}</td>
+        <td className="clip" title={r.path}>{r.managed ? 'XLauncher' : 'You, from a folder'}{r.arch !== 'arm64' && platform === 'darwin' ? ', Intel' : ''}</td>
+        <td>{users.length === 1 ? '1 instance' : `${users.length} instances`}</td>
+        <td className="end">
+          <button type="button" className="quiet tiny" aria-label={`Remove Java ${r.major}`} onClick={(e) => {
+            e.stopPropagation();
+            void attempt(xl.removeRuntime(r.id)).then(onRemoved);
+          }}>Remove</button>
+        </td>
+      </tr>
+      {shown && <tr id={details} className="details"><td colSpan={5}><RuntimeFacts runtime={r} users={users} /></td></tr>}
+    </>
+  );
+}
+
+function RuntimeFacts({ runtime: r, users }: { runtime: Runtime; users: Instance[] }) {
+  const [more] = useLoad(() => xl.runtimeDetails(r.id), [r.id]);
+  // Java takes a moment to answer. Until then every line it may fill is there, so little moves.
+  const facts: [string, ReactNode][] = [
+    ['Program', <PathLine name="Program" path={r.path} open={{ label: 'Show', run: () => xl.showRuntime(r.id) }} />],
+    ['Java home', more ? <PathLine name="Java home" path={more.home} /> : '…'],
+    ['Full version', more ? more.fullVersion ?? (more.runs ? '' : "Unknown. It doesn't start on this computer.") : '…'],
+    ['Made by', more ? more.vendor : '…'],
+    ['Virtual machine', more ? more.vm : '…'],
+    ['Architecture', r.arch],
+    ...(r.managed ? [["Mojang's name", more ? more.component : '…'], ['Size on disk', more ? bytes(more.size ?? 0) : '…']] satisfies [string, ReactNode][] : []),
+    ['Used by', users.map((i) => i.name).join(', ') || 'No instances'],
+  ];
+  return (
+    <dl className="facts">
+      {facts.filter(([, value]) => value).map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd className="selectable">{value}</dd></Fragment>)}
+    </dl>
   );
 }

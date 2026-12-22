@@ -21,10 +21,16 @@ const cdata = (event: string, tag: string) =>
 
 const PLAIN = /^\[(?:\d+\w+\d* )?(\d\d:\d\d:\d\d)(?:\.\d+)?\] \[[^\]]*?\/?([A-Z]+)\](?: \[[^\]]*\])?:? ?(.*)$/;
 
+/** Libraries that write past Minecraft's own log mark their lines themselves: "[mvk-warn] ..." or "WARNING: ...". */
+const TAGGED = /^(?:\[\w+-([a-z]+)\]|([A-Z]+):) /;
+
 /** Reads a line in the "[19:02:11] [Render thread/INFO]: text" form that log files use. */
 export function parsePlain(line: string, previous?: LogLine): LogLine {
   const match = PLAIN.exec(line);
   if (match && LEVELS[match[2]!]) return { time: match[1]!, level: LEVELS[match[2]!]!, text: match[3]! };
+  const tag = TAGGED.exec(line);
+  const tagged = tag && LEVELS[(tag[1] ?? tag[2]!).toUpperCase()];
+  if (tagged) return { time: '', level: tagged, text: line };
   // Stack traces and other continuation lines belong to whatever came before them.
   const trace = /^(\s+at |\s*\.\.\. \d+ more|Caused by: |[\w.$]+(Exception|Error)(:|$))/.test(line);
   return { time: '', level: trace ? (previous?.level ?? 'ERROR') : 'INFO', text: line };

@@ -16,6 +16,7 @@ import * as store from './core/instances';
 import * as java from './core/java';
 import { buildArguments, canQuickPlay, prepare } from './core/launch';
 import { loaderSupports } from './core/loaders';
+import { instancePaths } from './core/locations';
 import { LogReader, parsePlain } from './core/logs';
 import { versionJson, versionList } from './core/meta';
 import { exportPack, importPack } from './core/modpack';
@@ -30,6 +31,7 @@ interface Config {
 }
 
 const DEFAULTS: Settings = {
+  mode: 'default',
   theme: 'dark',
   accent: 'mono',
   corners: 'squared',
@@ -441,6 +443,14 @@ export class Service {
       const problem = await shell.openPath(dir);
       if (problem) throw new Error(problem);
     },
+    instancePaths: (id) => instancePaths(store.getInstance(id)),
+    showInstancePath: async (id, pathId) => {
+      const found = (await instancePaths(store.getInstance(id))).find((p) => p.id === pathId);
+      if (!found?.exists) throw new Error("That isn't there any more.");
+      if (found.kind === 'file') return shell.showItemInFolder(found.path);
+      const problem = await shell.openPath(found.path);
+      if (problem) throw new Error(problem);
+    },
 
     importPack: async (path) => {
       const [picked] = path ? [path] : await this.pick({
@@ -532,6 +542,12 @@ export class Service {
     installedProjects: (id) => content.installedProjects(store.getInstance(id).id),
 
     runtimes: java.listRuntimes,
+    runtimeDetails: java.runtimeDetails,
+    showRuntime: async (id) => {
+      const { path } = await java.getRuntime(id);
+      if (!(await exists(path))) throw new Error('That Java runtime is gone.');
+      shell.showItemInFolder(path);
+    },
     addRuntime: async () => {
       const [picked] = await this.pick({ title: 'Choose a Java folder', properties: ['openDirectory', 'openFile', 'treatPackageAsDirectory'] });
       return picked ? java.addCustomRuntime(picked) : null;
