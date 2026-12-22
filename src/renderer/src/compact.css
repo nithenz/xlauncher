@@ -16,6 +16,7 @@
   .quiet { height: 38px; }
   .quiet.small { height: 32px; font-size: 12px; }
   .quiet.tiny { height: 28px; font-size: 12px; }
+  .quiet.icon { width: 28px; }
   .play { height: 42px; padding: 0 16px; font-size: 15px; }
   .play .mono { font-size: 13px; }
   .play svg { width: 18px; height: 18px; }
@@ -73,7 +74,6 @@
   /* Library, grid */
   .bar { min-height: 52px; }
   .bar h1 { font-size: 17px; }
-  .bar h1 .mono { font-size: 13px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .tile > :first-child { max-width: 176px; }
   .tile b { font-size: 15px; }

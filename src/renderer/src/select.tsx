@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Instance } from '@shared/types';
 import { filterChoices, type Choice } from './filter';
 import { Segmented } from './ui';
@@ -22,11 +22,13 @@ interface Props<T extends string> {
 }
 
 /** A button that opens a list to pick from, with a search when the list is long. Without a label element it needs a label. */
-export function Select<T extends string>({ id, label, hint, className = '', ...list }: Props<T> & {
+export function Select<T extends string>({ id, label, hint, icon, className = '', ...list }: Props<T> & {
   id?: string;
   label?: string;
   /** Shown instead of the picked choice. */
   hint?: string;
+  /** Makes it a small button with only this on it. Pointing at it shows the label and the picked choice. */
+  icon?: ReactNode;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -42,7 +44,8 @@ export function Select<T extends string>({ id, label, hint, className = '', ...l
   return (
     <>
       <button
-        ref={button} type="button" id={id} className={`field select ${className}`} disabled={!list.choices.length}
+        ref={button} type="button" id={id} className={`${icon ? 'quiet tiny icon' : 'field select'} ${className}`} disabled={!list.choices.length}
+        title={icon ? [label, text].filter(Boolean).join(': ') : undefined}
         role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${own}-list` : undefined}
         onClick={() => (open ? close() : setOpen(true))}
         // Pressing it while open must not take the focus first: that would close the menu, and the click would open it again.
@@ -53,17 +56,23 @@ export function Select<T extends string>({ id, label, hint, className = '', ...l
           setOpen(true);
         }}
       >
-        <span className={`grow clip ${hint ? 'hint' : ''}`}>{text}</span>
-        <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m1 1 4 4 4-4" /></svg>
+        {icon ? <>{icon}<span className="sr">{text}</span></> : (
+          <>
+            <span className={`grow clip ${hint ? 'hint' : ''}`}>{text}</span>
+            <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m1 1 4 4 4-4" /></svg>
+          </>
+        )}
       </button>
-      {open && <Menu {...list} id={own} label={label} button={button} close={close} onClose={onClose} />}
+      {open && <Menu {...list} id={own} label={label} fit={!!icon} button={button} close={close} onClose={onClose} />}
     </>
   );
 }
 
-function Menu<T extends string>({ value, choices, onChange, find, first, id, label, button, close, onClose }: Props<T> & {
+function Menu<T extends string>({ value, choices, onChange, find, first, id, label, fit, button, close, onClose }: Props<T> & {
   id: string;
   label?: string;
+  /** Whether the menu is as wide as its choices, not as its button. */
+  fit: boolean;
   button: RefObject<HTMLButtonElement | null>;
   close: () => void;
   onClose: () => void;
@@ -118,10 +127,10 @@ function Menu<T extends string>({ value, choices, onChange, find, first, id, lab
     const el = menu.current!;
     const from = button.current!.getBoundingClientRect();
     el.showPopover();
-    const width = Math.max(from.width, long ? 280 : 0);
+    if (!fit) el.style.width = `${Math.max(from.width, long ? 280 : 0)}px`;
+    const width = el.offsetWidth;
     const below = innerHeight - from.bottom - GAP * 2;
     const above = from.top - TITLEBAR - GAP * 2;
-    el.style.width = `${width}px`;
     el.style.left = `${Math.min(from.left, innerWidth - width - GAP)}px`;
     const up = above > below && Math.min(el.offsetHeight, ENOUGH) > below;
     if (up) {

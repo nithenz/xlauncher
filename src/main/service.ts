@@ -39,6 +39,7 @@ const DEFAULTS: Settings = {
   corners: 'squared',
   compact: false,
   view: 'world',
+  sort: 'played',
   statusBar: false,
   ram: 4,
   jvmArgs: '',
@@ -440,6 +441,7 @@ export class Service {
       return instance;
     },
     updateInstance: async (id, patch) => void (await store.patchInstance(id, store.cleanPatch(patch))),
+    markOpened: async (id) => void (await store.patchInstance(id, { lastOpened: Date.now() })),
     duplicateInstance: async (id) => {
       this.busy(id);
       return store.duplicateInstance(id);
