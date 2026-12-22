@@ -67,6 +67,7 @@ function Details({ instance }: { instance: Instance }) {
   const [size] = useLoad(() => xl.instanceSize(id), [id]);
   const groups: [title: string, facts: [label: string, value: string | undefined][]][] = [
     ['Setup', [
+      ['ID', id],
       ['Minecraft', instance.mc],
       ['Loader', [LOADER_NAMES[instance.loader], instance.loaderVersion].filter(Boolean).join(' ')],
       ['Runtime', javaLabel(instance, runtimes)],
