@@ -20,7 +20,7 @@ export function Palette() {
   const all: { label: string; key?: ReactNode; run: () => void }[] = [
     ...(current ? [running
       ? { label: `Stop ${current.name}`, key: <Key of="." />, run: () => stop(current.id) }
-      : { label: `Play ${current.name}`, key: <kbd className="kbd">⏎</kbd>, run: () => play(current.id) }] : []),
+      : { label: `Play ${current.name}`, key: <Key of="⏎" alone />, run: () => play(current.id) }] : []),
     { label: 'Show every instance as a grid', key: <Key of="G" />, run: showGrid },
     ...(current ? [{ label: 'Go to the selected world', key: <Key of="1" />, run: () => showWorld(current.id) }] : []),
     { label: 'New instance', key: <Key of="N" />, run: () => go({ page: 'new' }) },
@@ -68,7 +68,7 @@ export function Palette() {
               e.stopPropagation();
             }}
           />
-          <button type="button" className="btn tiny" onClick={close} tabIndex={-1}>esc</button>
+          <button type="button" className="quiet tiny" onClick={close} tabIndex={-1}><Key of="Esc" alone /></button>
         </header>
         <div id="xl-found" role="listbox" aria-label="Results">
           {commands.map((_, n) => option(entries[n]!, n))}

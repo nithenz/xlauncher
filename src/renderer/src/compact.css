@@ -30,7 +30,7 @@
   textarea.field { font-size: 12px; }
   .line-input { height: 34px; font-size: 14px; }
   .fine, .field.fine { font-size: 12px; }
-  .kbd { font-size: 11px; }
+  .keys kbd { min-width: 18px; height: 18px; font-size: 11px; }
 
   /* Window. The main process knows the title bar's height too. */
   .titlebar { height: 44px; }
@@ -158,7 +158,6 @@
 
   /* Search and commands */
   .palette { max-width: 580px; }
-  .palette > header .btn { height: 28px; }
   .palette input { height: 54px; font-size: 17px; }
   .palette [role='option'] { height: 38px; font-size: 14px; }
   .palette img { width: 28px; height: 28px; }
