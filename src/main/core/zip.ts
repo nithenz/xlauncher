@@ -13,11 +13,14 @@ export interface Archive {
   close(): void;
 }
 
-/** Opens a zip or jar and reads its table of contents. */
-export async function openZip(path: string): Promise<Archive> {
-  const zip = await new Promise<ZipFile>((resolve, reject) =>
-    yauzl.open(path, { lazyEntries: true, autoClose: false }, (error, file) => (error ? reject(error) : resolve(file!))),
-  );
+/** Opens a zip or jar, from disk or one that was read from another zip, and reads its table of contents. */
+export async function openZip(from: string | Buffer): Promise<Archive> {
+  const zip = await new Promise<ZipFile>((resolve, reject) => {
+    const opened = (error: Error | null, file?: ZipFile) => (error ? reject(error) : resolve(file!));
+    const options = { lazyEntries: true, autoClose: false };
+    if (typeof from === 'string') yauzl.open(from, options, opened);
+    else yauzl.fromBuffer(from, options, opened);
+  });
   const entries = new Map<string, Entry>();
   try {
     await new Promise<void>((resolve, reject) => {

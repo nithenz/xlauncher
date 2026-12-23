@@ -446,7 +446,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .info h2 { margin-bottom: 12px; font-size: 15px; }
 .info .facts { max-width: none; grid-template-columns: 124px minmax(0, 1fr); overflow-wrap: anywhere; }
 .info .path > .mono { font-size: inherit; }
-.info .path > button { margin-block: -7px; }
+.info :is(.path, .between) > button { margin-block: -7px; }
+.world-tab { align-items: start; }
+.world-tab > :is(p, :last-child) { grid-column: 1 / -1; }
+.world-tab > p { color: var(--mid); }
+.world-tab > p.warn { color: var(--amber); }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack > label, .stack > .label { font-size: 15px; font-weight: 500; }
 .between { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
@@ -476,6 +480,23 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .new-form footer { display: flex; gap: 8px; margin-top: auto; }
 .new-form footer .btn { height: 60px; padding: 0 20px; font-size: 15px; }
 .new-form footer .pri { flex: 1; justify-content: space-between; font-size: 19px; letter-spacing: -.02em; }
+
+/* Servers. What matters while one runs is between its name and its tabs. */
+.strip { flex: none; display: flex; align-items: center; gap: 12px 32px; margin: 4px 24px 12px; padding: 14px 16px 14px 20px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--panel); }
+.strip.failed { border-color: color-mix(in srgb, var(--red) 55%, transparent); color: var(--red); }
+.strip dl { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px 20px; }
+.strip dt { color: var(--dim); }
+.strip dd { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.strip dd .quiet { height: 24px; }
+.strip p { font-size: 13px; color: var(--mid); }
+.locks { display: flex; flex-direction: column; gap: 28px; transition: opacity .15s; }
+.locks[inert] { opacity: .5; }
+.send { flex: none; display: flex; align-items: center; gap: 12px; margin: -12px 24px 24px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); font: 13px var(--mono); color: var(--dim); transition: border-color .15s; }
+.send:focus-within { border-color: var(--focus); }
+.send input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); }
+.check .link { margin-left: -6px; }
+.new-form .pack-file { display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 14px; border: 1px solid var(--line2); border-radius: var(--r2); }
+.new-form .pack-file b { display: block; font-size: 14px; font-weight: 500; }
 
 /* Discover */
 .featured { position: relative; flex: 0 0 46%; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-right: 1px solid var(--line); background: radial-gradient(circle at 50% 58%, var(--glow), transparent 66%); }

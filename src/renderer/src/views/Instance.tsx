@@ -1,13 +1,14 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
-import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, LogLine, Runtime, Screenshot, World, WorldList, WorldMod, WorldSpot, WorldVisitor } from '@shared/types';
+import { Fragment, useEffect, useId, useState, type ClipboardEvent, type ReactNode } from 'react';
+import type { CommandPart, ContentItem, ContentKind, Instance, InstancePath, Runtime, Screenshot, World, WorldList } from '@shared/types';
 import { LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { bytes, day, dayInline, dayTime, javaLabel, played, titleSize } from '../format';
-import { attempt, go, installing, onLog, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
+import { attempt, go, installing, openDialog, phaseOf, play, toast, useStore, type Tab } from '../store';
 import { Select, WindowSizeSelect } from '../select';
 import { Chevron, Chunk, Memory, PathLine, PlayButton, Segmented, Switch, useAdvanced, useEscape, useLoad, useShowFile } from '../ui';
 import { Libraries } from './Libraries';
-import { LogFind } from './LogFind';
+import { LogView } from './LogView';
+import { WorldFacts } from './WorldFacts';
 
 const TABS: Tab[] = ['Details', 'Mods', 'Worlds', 'Screenshots', 'Console', 'Options'];
 
@@ -88,7 +89,7 @@ function Details({ instance }: { instance: Instance }) {
   const busy = useStore((s) => !!installing(s.jobs, id));
   const [runtimes] = useLoad<Runtime[]>(() => xl.runtimes(), []);
   const [size] = useLoad(() => xl.instanceSize(id), [id]);
-  const groups: [title: string, facts: [label: string, value: ReactNode][]][] = [
+  const groups: FactGroup[] = [
     ['Setup', [
       ['ID', id],
       // The key makes it start over, so an old hash is never up while the next one is calculated.
@@ -107,21 +108,26 @@ function Details({ instance }: { instance: Instance }) {
       ['Size', size === undefined ? 'Measuring' : bytes(size)],
     ]],
   ];
-  return (
-    <main className="grow scroll">
-      <div className="options info">
-        {groups.map(([title, facts]) => (
-          <section key={title}>
-            <h2>{title}</h2>
-            <dl className="facts">
-              {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className={typeof value === 'string' ? 'mono selectable' : 'selectable'}>{value}</dd></Fragment>)}
-            </dl>
-          </section>
-        ))}
-      </div>
-    </main>
-  );
+  return <FactGroups groups={groups} />;
 }
+
+export type FactGroup = [title: string, facts: [label: string, value: ReactNode][]];
+
+/** Facts under a few headings, side by side. The ones without a value are left out. */
+export const FactGroups = ({ groups }: { groups: FactGroup[] }) => (
+  <main className="grow scroll">
+    <div className="options info">
+      {groups.map(([title, facts]) => (
+        <section key={title}>
+          <h2>{title}</h2>
+          <dl className="facts">
+            {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className={typeof value === 'string' ? 'mono selectable' : 'selectable'}>{value}</dd></Fragment>)}
+          </dl>
+        </section>
+      ))}
+    </div>
+  </main>
+);
 
 const KINDS: { value: ContentKind; label: string; one: string }[] = [
   { value: 'mod', label: 'Mods', one: 'mod' },
@@ -294,97 +300,7 @@ function WorldRow({ instance, world: w, quickPlay, reload }: { instance: Instanc
           )}
         </div>
       </section>
-      {shown && <div id={details} className="details world-details"><WorldFacts instance={instance} world={w} /></div>}
-    </>
-  );
-}
-
-const PLACES: Record<string, string> = { 'minecraft:overworld': 'the Overworld', 'minecraft:the_nether': 'the Nether', 'minecraft:the_end': 'the End' };
-const spotLabel = (s: WorldSpot) => `${s.x}, ${s.y}, ${s.z} in ${PLACES[s.dimension] ?? s.dimension}`;
-const brandLabel = (brand: string) => (LOADER_NAMES as Record<string, string | undefined>)[brand] ?? brand;
-
-const LOOKUPS = 50;
-
-/** Who has been in a world. Finding a name can take a moment, and until then the UUID is there. */
-function Visitors({ id, world, players }: { id: string; world: string; players: WorldVisitor[] }) {
-  const unknown = players.filter((p) => !p.name).map((p) => p.id).slice(0, LOOKUPS);
-  const [names] = useLoad<Record<string, string>>(async () => (unknown.length ? xl.playerNames(id, world, unknown) : {}), [id, world, unknown.join()]);
-  return (
-    <div className="many">
-      {players.length > 5 && `${players.length} in total: `}
-      {players.map((p, i) => {
-        const time = played(p.played ?? 0);
-        return <Fragment key={p.id}>{i > 0 && ', '}<span title={p.id}>{p.name ?? names?.[p.id] ?? p.id}{time && ` (${time})`}</span></Fragment>;
-      })}
-    </div>
-  );
-}
-
-/** Copied the way it is shown, with a line for each mod. */
-function WorldMods({ mods }: { mods: WorldMod[] }) {
-  const text = mods.map((m) => [m.id, m.version].filter(Boolean).join(' ')).join('\n');
-  return (
-    <>
-      <div className="between">
-        <span>{mods.length} {mods.some((m) => m.version) ? 'in the last session' : 'known by what they added'}</span>
-        <button type="button" className="quiet tiny" aria-label="Copy mods" onClick={() => void attempt(xl.copyText(text).then(() => toast('Mods copied.')))}>Copy</button>
-      </div>
-      <ul className="many lines">
-        {mods.map((m) => <li key={m.id}>{m.id}{m.version && <> <span className="dim">{m.version}</span></>}</li>)}
-      </ul>
-    </>
-  );
-}
-
-/** Reads the save only once this is on screen, and again after the world was played. */
-function WorldFacts({ instance, world: w }: { instance: Instance; world: World }) {
-  const when = [instance.id, w.id, w.lastPlayed];
-  const [more] = useLoad(() => xl.worldDetails(instance.id, w.id), when);
-  // A big world takes a moment to measure. The rest doesn't wait for it.
-  const [size] = useLoad(() => xl.worldSize(instance.id, w.id), when);
-  const [chunks] = useLoad(() => xl.worldChunks(instance.id, w.id), when);
-  if (!more) return null;
-  const { seed, player, mods } = more;
-  const time = player?.played ?? more.age;
-  const columns: [label: string, value: ReactNode][][] = [
-    [
-      ['Seed', seed && (
-        <div className="path">
-          <span className="grow mono selectable">{seed}</span>
-          <button type="button" className="quiet tiny" aria-label="Copy seed" onClick={() => void attempt(xl.copyText(seed).then(() => toast('Seed copied.')))}>Copy</button>
-        </div>
-      )],
-      ['Minecraft', more.version],
-      ['Played with', more.brands.map(brandLabel).join(', ')],
-      ['Difficulty', more.difficulty && `${more.difficulty[0]!.toUpperCase()}${more.difficulty.slice(1)}${more.locked ? ', locked' : ''}`],
-      ['Cheats', more.cheats === undefined ? '' : more.cheats ? 'On' : 'Off'],
-      ['Size on disk', size === undefined ? 'Measuring' : bytes(size)],
-    ],
-    [
-      ['Spawn', more.spawn && spotLabel(more.spawn)],
-      ['Player at', player?.position && spotLabel(player.position)],
-      ['Level', player?.level?.toString()],
-      ['Deaths', player?.deaths?.toString()],
-      ['Play time', time === undefined ? '' : played(time) || 'Under a minute'],
-      ['Saved chunks', !chunks ? 'Counting' : chunks.length > 0 && (
-        <div className="many">{chunks.map((c) => `${c.count.toLocaleString('en-GB')} in ${PLACES[c.dimension] ?? c.dimension}`).join(', ')}</div>
-      )],
-    ],
-    [
-      ['Players', more.players.length > 0 && <Visitors id={instance.id} world={w.id} players={more.players} />],
-      ['Mods', mods.length > 0 && <WorldMods mods={mods} />],
-      ['Datapacks', more.packs.length > 0 && <div className="many">{more.packs.join(', ')}</div>],
-      ['Folder', <PathLine name="World folder" path={more.path} short open={{ label: 'Open', run: () => xl.showWorld(instance.id, w.id) }} />],
-    ],
-  ];
-  return (
-    <>
-      {!more.readable && <p className="warn">Its level.dat is damaged, so most details are missing. Minecraft usually keeps an older copy next to it, named level.dat_old.</p>}
-      {columns.map((facts, i) => (
-        <dl key={i} className="facts">
-          {facts.map(([label, value]) => value && <Fragment key={label}><dt>{label}</dt><dd className="selectable">{value}</dd></Fragment>)}
-        </dl>
-      ))}
+      {shown && <div id={details} className="details world-details"><WorldFacts of={{ instance: instance.id, world: w.id }} round={w.lastPlayed} /></div>}
     </>
   );
 }
@@ -438,97 +354,25 @@ function CommandLine({ command }: { command: CommandPart[][] }) {
   );
 }
 
-type Level = 'All' | 'Warnings' | 'Errors';
-/** The lines under an exception that say where it came from. */
-const TRACE = /^\s*(at |\.\.\. \d+ more)/;
-
 function Console({ id }: { id: string }) {
-  const [lines, setLines] = useState<LogLine[]>();
-  const [level, setLevel] = useState<Level>('All');
   const advanced = useAdvanced();
   const session = useStore((s) => s.sessions[id]);
-  const box = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  /** Keeps up with new lines only while the end of the log is in view. */
-  const follow = () => {
-    const el = box.current;
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  };
-
-  useEffect(() => {
-    let live = true;
-    const load = () => void attempt(xl.log(id)).then((l) => live && l && setLines(l));
-    load();
-    // New lines come in batches. The first batch can overlap with what was just loaded, so reload then.
-    let first = true;
-    const off = onLog((from, more) => {
-      if (from !== id) return;
-      if (first) {
-        first = false;
-        load();
-      } else setLines((old) => [...(old ?? []), ...more].slice(-5000));
-    });
-    return () => {
-      live = false;
-      off();
-    };
-  }, [id, session?.startedAt]);
-
-  const shown = useMemo(
-    () => (lines ?? []).filter((l) => level === 'All' || l.level === 'ERROR' || (level === 'Warnings' && l.level === 'WARN')),
-    [lines, level],
-  );
-  // A message and the stack trace under it count once.
-  const count = useMemo(() => {
-    const starts = (lines ?? []).filter((l, i, all) => l.time || l.text.startsWith('[') || (!TRACE.test(l.text) && all[i - 1]?.level !== l.level));
-    return { WARN: starts.filter((l) => l.level === 'WARN').length, ERROR: starts.filter((l) => l.level === 'ERROR').length };
-  }, [lines]);
-  useEffect(() => {
-    if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [shown]);
-  // The end of the log also stays in view when the log gets shorter, as it does below an open command.
-  useEffect(() => {
-    const el = box.current!;
-    const resized = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
-    });
-    resized.observe(el);
-    return () => resized.disconnect();
-  }, []);
-
-  const status =
-    session?.phase === 'running' ? 'The game is running.'
-    : session?.phase === 'launching' ? `${session.title}, ${session.pct}%`
-    : session?.error ? session.error
-    : session ? 'Last session closed normally.'
-    : lines?.length ? 'From the last session.' : '';
-
   return (
-    <main className="column">
-      <div className="tools">
-        <Segmented label="Log level" value={level} onChange={setLevel} options={[
-          { value: 'All', label: 'All' }, { value: 'Warnings', label: 'Warnings', count: count.WARN, tone: 'warn' }, { value: 'Errors', label: 'Errors', count: count.ERROR, tone: 'bad' },
-        ]} />
-        <LogFind log={box} lines={shown} filter={level} onJump={() => void (pinned.current = false)} onClose={follow}>
-          <p className={`grow clip ${session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}`} style={{ paddingLeft: 8 }} title={status}>{status}</p>
-        </LogFind>
-        <button type="button" className="btn" onClick={() => void attempt(xl.openFolder(id, 'logs'))}>Open logs</button>
-        <button type="button" className="btn" disabled={!shown.length} onClick={() => void attempt(xl.copyText(shown.map((l) => `${l.time} ${l.level} ${l.text}`.trim()).join('\n'))).then(() => toast('Log copied.'))}>Copy log</button>
-      </div>
-      {advanced && session?.command && <CommandLine command={session.command} />}
-      <div className="log selectable" ref={box} tabIndex={0} role="log" aria-label="Game log" onScroll={follow}>
-        {shown.map((l, i) => (
-          <div key={i} className={TRACE.test(l.text) ? `${l.level} trace` : l.level}><span>{l.time}</span><span>{l.time && l.level}</span><span>{l.text}</span></div>
-        ))}
-        {lines && !shown.length && (
-          <div><span /><span /><span>{level === 'All' ? 'Nothing yet. The log starts when you press Play.' : `No ${level.toLowerCase()} in this session.`}</span></div>
-        )}
-      </div>
-    </main>
+    <LogView
+      id={id} load={() => xl.log(id)} round={session?.startedAt} label="Game log" openLogs={() => xl.openFolder(id, 'logs')}
+      empty="Nothing yet. The log starts when you press Play." tone={session?.phase === 'running' ? 'good' : session?.error ? 'bad' : 'mid'}
+      status={(lines) =>
+        session?.phase === 'running' ? 'The game is running.'
+        : session?.phase === 'launching' ? `${session.title}, ${session.pct}%`
+        : session?.error ? session.error
+        : session ? 'Last session closed normally.'
+        : lines ? 'From the last session.' : ''}
+      above={advanced && session?.command && <CommandLine command={session.command} />}
+    />
   );
 }
 
-const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
+export const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
   <div className="stack"><label htmlFor={id}>{label}</label>{children}</div>
 );
 

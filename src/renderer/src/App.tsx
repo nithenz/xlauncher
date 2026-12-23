@@ -10,7 +10,9 @@ import { ForkDialog } from './views/ForkDialog';
 import { InstancePage } from './views/Instance';
 import { Library } from './views/Library';
 import { NewInstance } from './views/NewInstance';
+import { NewServer } from './views/NewServer';
 import { Palette } from './views/Palette';
+import { ServersPage } from './views/Servers';
 import { Settings } from './views/Settings';
 import { StatusBar } from './views/StatusBar';
 import { Welcome } from './views/Welcome';
@@ -66,6 +68,8 @@ export function App() {
       {route.page === 'discover' ? <Discover key={route.target} target={route.target} kind={route.kind} />
         : route.page === 'settings' ? <Settings />
         : route.page === 'new' ? <NewInstance />
+        : route.page === 'new-server' ? <NewServer />
+        : route.page === 'servers' ? <ServersPage id={route.id} tab={route.tab} />
         : shown && route.page === 'instance' ? <InstancePage key={shown.id} instance={shown} tab={route.tab} />
         : <Library />}
       {settings.statusBar && <StatusBar />}

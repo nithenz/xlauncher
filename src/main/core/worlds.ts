@@ -7,9 +7,15 @@ import { gameDir, listInstances } from './instances';
 import { asMap, parseNbt, type Nbt, type NbtMap } from './nbt';
 import { filesIn, logsIn, offlineNames } from './offline-names';
 
-export const worldFolder = (id: string, world: string) => join(gameDir(id), 'saves', plainName(world));
+export interface SavedWorld {
+  folder: string;
+  /** Where the game or the server that has it runs. Its logs and the names it saw are there. */
+  home: string;
+}
 
-export const worldSize = (id: string, world: string): Promise<number> => folderSize(worldFolder(id, world));
+export const instanceWorld = (id: string, world: string): SavedWorld => ({ folder: join(gameDir(id), 'saves', plainName(world)), home: gameDir(id) });
+
+export const worldSize = ({ folder }: SavedWorld): Promise<number> => folderSize(folder);
 
 /** A region file starts with 1,024 places for chunks, four bytes each. A place that is all zero has no chunk. */
 const REGION_TABLE = 4096;
@@ -39,8 +45,7 @@ async function dimensionsIn(dir: string, name: string): Promise<[name: string, r
   return [...(inside.includes('region') ? [[name, join(dir, 'region')] as [string, string]] : []), ...deeper.flat()];
 }
 
-export async function worldChunks(id: string, world: string): Promise<DimensionChunks[]> {
-  const folder = worldFolder(id, world);
+export async function worldChunks({ folder }: SavedWorld): Promise<DimensionChunks[]> {
   const top = await foldersIn(folder);
   // Up to 1.21.11 the game's own dimensions had folders of their own. Mods used the same way until 1.16.
   const places: [name: string, region: string][] = [
@@ -133,10 +138,10 @@ async function ownerOf(data: NbtMap, uuid: string | undefined, playersIn: string
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /** Everyone the world keeps a file for. The game itself remembers the names of who it saw lately. */
-async function visitorsOf(id: string, owner: string | undefined, playersIn: string, statsIn: string): Promise<WorldVisitor[]> {
+async function visitorsOf(home: string, owner: string | undefined, playersIn: string, statsIn: string): Promise<WorldVisitor[]> {
   const [files, seen] = await Promise.all([
     readdir(playersIn).catch(() => []),
-    readJson<{ uuid?: string; name?: string }[]>(join(gameDir(id), 'usercache.json')),
+    readJson<{ uuid?: string; name?: string }[]>(join(home, 'usercache.json')),
   ]);
   const names = new Map((Array.isArray(seen) ? seen : []).map((p) => [p?.uuid, p?.name]));
   const ids = new Set(files.filter((file) => file.endsWith('.dat')).map((file) => file.slice(0, -4)));
@@ -174,8 +179,7 @@ async function modsOf(root: NbtMap, folder: string): Promise<WorldMod[]> {
 }
 
 /** Reads what a save says about itself, in the layout of any version. */
-export async function worldDetails(id: string, world: string): Promise<WorldDetails> {
-  const folder = worldFolder(id, world);
+export async function worldDetails({ folder, home }: SavedWorld): Promise<WorldDetails> {
   if (!(await exists(folder))) throw new Error('That world is gone.');
   const root = await readNbt(folder, 'level.dat');
   const data = asMap(root?.Data);
@@ -190,7 +194,7 @@ export async function worldDetails(id: string, world: string): Promise<WorldDeta
     readNbt(folder, 'data', 'minecraft', 'world_gen_settings.dat'),
     ownerOf(data, owner, playersIn, statsIn),
     modsOf(root ?? {}, folder),
-    visitorsOf(id, owner, playersIn, statsIn),
+    visitorsOf(home, owner, playersIn, statsIn),
   ]);
 
   const seed = asMap(generator?.data).seed ?? asMap(data.WorldGenSettings).seed ?? data.RandomSeed;
@@ -217,14 +221,13 @@ export async function worldDetails(id: string, world: string): Promise<WorldDeta
 }
 
 /** Finds the names of players in a world. Mojang knows those with an account. The others have to be mentioned somewhere on this computer. */
-export async function playerNames(id: string, world: string, ids: string[]): Promise<Record<string, string>> {
-  const folder = worldFolder(id, world);
+export async function playerNames({ folder, home }: SavedWorld, ids: string[]): Promise<Record<string, string>> {
   const kind = (version: string) => ids.filter((player) => UUID.test(player) && player[14] === version);
   const offline = kind('3');
   const local = async () => offlineNames(offline, [
     ...listInstances().map((i) => join(gameDir(i.id), 'usercache.json')),
     ...(await filesIn(folder)),
-    ...(await logsIn(join(gameDir(id), 'logs'))),
+    ...(await logsIn(join(home, 'logs'))),
   ]);
   const [accounts, others] = await Promise.all([accountNames(kind('4')), offline.length ? local() : {}]);
   return { ...accounts, ...others };

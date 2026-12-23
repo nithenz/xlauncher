@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
-import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, dialog, powerSaveBlocker, shell, type BrowserWindow } from 'electron';
 import type {
-  Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
+  Api, ContentKind, Events, Instance, Job, LogLine, Project, ServerPack, ServerSession, Session, Settings, VersionInfo, WorldOf,
 } from '@shared/types';
 import { LOADERS } from '@shared/types';
 import { fromAccent } from './core/accents';
@@ -25,7 +25,11 @@ import { versionJson, versionList } from './core/meta';
 import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
-import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
+import { readServerPack } from './core/server-files';
+import { ServerRunner } from './core/server-run';
+import * as servers from './core/servers';
+import { instanceWorld, playerNames, worldChunks, worldDetails, worldSize, type SavedWorld } from './core/worlds';
+import { openZip } from './core/zip';
 import { drawFace } from './face';
 import { BUILD_FILE, fingerprint } from './fingerprint';
 
@@ -47,6 +51,8 @@ const DEFAULTS: Settings = {
   libraryTheme: 'worlds',
   sort: 'played',
   group: 'played',
+  serverSort: 'played',
+  serverGroup: 'played',
   starredVersions: [],
   statusBar: false,
   ram: 4,
@@ -101,6 +107,17 @@ export class Service {
   private readonly pendingLog = new Map<string, LogLine[]>();
   /** Where modpacks were exported to. Only these can be shown, not any path the window asks for. */
   private readonly exported = new Set<string>();
+  /** The server packs that were picked. Only these can be unpacked, not any path the window asks for. */
+  private readonly packs = new Set<string>();
+  private readonly runner = new ServerRunner({
+    session: (session, moved) => {
+      this.emit('serverSession', session);
+      if (moved) this.hostingChanged();
+    },
+    log: (id, line) => this.log(id, line),
+  });
+  /** Set while a server runs. */
+  private awake?: number;
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
@@ -114,6 +131,7 @@ export class Service {
   ) {
     this.accounts = new Accounts(join(app.getPath('userData'), 'accounts.json'), clientId, vault, drawFace, (list) => this.emit('accounts', list));
     store.onInstancesChanged(() => this.emit('instances', store.listInstances()));
+    servers.onServersChanged(() => this.emit('servers', servers.listServers()));
     // Playtime is saved every minute, so it survives the launcher closing before the game does.
     this.clock = setInterval(() => void this.countPlaytime(), 60_000);
   }
@@ -129,6 +147,7 @@ export class Service {
     this.settings = { ...DEFAULTS, ram: Math.max(2, Math.min(4, Math.floor(memory / 2))), ...fromAccent(picked), ...saved };
     await setRoot(config?.gameDir ?? this.defaultDir).catch(() => setRoot(this.defaultDir));
     await store.loadInstances();
+    await servers.loadServers();
     await this.accounts.load();
     this.settingsChanged(this.settings);
   }
@@ -136,10 +155,40 @@ export class Service {
   async dispose(): Promise<void> {
     clearInterval(this.clock);
     await this.countPlaytime();
+    await this.runner.stopAll();
   }
 
   get playing(): Session[] {
     return [...this.running.values()].filter((r) => r.session.phase === 'running').map((r) => r.session);
+  }
+
+  /** The servers that are on, or on their way there or back. */
+  get hosting(): ServerSession[] {
+    return this.runner.active;
+  }
+
+  /** Asks before the launcher quits, because that stops the servers it runs. */
+  async mayQuit(): Promise<boolean> {
+    const names = this.hosting.map((s) => servers.getServer(s.serverId).name);
+    if (!names.length) return true;
+    return this.ask(
+      names.length === 1 ? `Stop ${names[0]} and quit?` : `Stop ${names.length} servers and quit?`,
+      'Everyone playing on it is disconnected. The world is saved first, which can take a moment.', 'Stop and quit',
+    );
+  }
+
+  private hostingChanged() {
+    // Friends would lose the connection if the computer went to sleep. The screen can still turn off.
+    if (this.hosting.length) this.awake ??= powerSaveBlocker.start('prevent-app-suspension');
+    else if (this.awake !== undefined) {
+      powerSaveBlocker.stop(this.awake);
+      this.awake = undefined;
+    }
+    this.activityChanged();
+  }
+
+  private serverOff(id: string) {
+    if (this.runner.isActive(id)) throw new Error('Stop the server first.');
   }
 
   private saveConfig() {
@@ -191,7 +240,7 @@ export class Service {
     this.pendingLog.set(id, batch);
     setTimeout(() => {
       this.pendingLog.delete(id);
-      this.emit('log', { instanceId: id, lines: batch });
+      this.emit('log', { id, lines: batch });
     }, 100);
   }
 
@@ -268,12 +317,7 @@ export class Service {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       run.child = child;
-      child.once('error', (error: NodeJS.ErrnoException) => {
-        const intel = process.platform === 'darwin' && process.arch === 'arm64' && (error.errno === -86 || /Unknown system error -86|EBADARCH/.test(error.message));
-        reject(new Error(intel
-          ? 'This Minecraft version only runs on Intel Java, which needs Rosetta. Run "softwareupdate --install-rosetta" in Terminal, then try again.'
-          : `Couldn't start Java: ${error.message}`));
-      });
+      child.once('error', (error: NodeJS.ErrnoException) => reject(new Error(java.startProblem(error))));
       child.once('spawn', () => {
         const now = Date.now();
         run.counted = now;
@@ -383,6 +427,8 @@ export class Service {
       settings: this.settings,
       accounts: this.accounts.list(),
       sessions: [...this.running.values()].map((r) => r.session),
+      servers: servers.listServers(),
+      serverSessions: this.runner.sessions,
       jobs: [...this.jobs.values()].filter((j) => j.state === 'running' || j.state === 'paused'),
       signInReady: this.accounts.ready,
       gameDir: paths.root,
@@ -418,6 +464,7 @@ export class Service {
 
     chooseGameDir: async () => {
       if ([...this.running.values()].some((r) => r.session.phase !== 'ended')) throw new Error('Close the game first.');
+      if (this.hosting.length) throw new Error('Stop your servers first.');
       const [dir] = await this.pick({ title: 'Choose the game folder', properties: ['openDirectory', 'createDirectory'] });
       if (!dir) return;
       // A folder with other things in it gets its own subfolder, so nothing gets mixed up.
@@ -425,6 +472,7 @@ export class Service {
       const empty = !(await folderSize(dir).catch(() => 0));
       await setRoot(ours || empty ? dir : join(dir, 'XLauncher'));
       await store.loadInstances();
+      await servers.loadServers();
       await this.saveConfig();
       this.emit('gameDir', { path: paths.root, label: this.label(paths.root) });
     },
@@ -532,16 +580,7 @@ export class Service {
         setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill('SIGKILL'), 10_000).unref();
       }
     },
-    log: async (id) => {
-      const live = this.logs.get(store.getInstance(id).id);
-      if (live?.length) return live;
-      const file = join(store.gameDir(id), 'logs', 'latest.log');
-      const info = await stat(file).catch(() => undefined);
-      if (!info || info.size > 32 * 1024 ** 2) return [];
-      const lines: LogLine[] = [];
-      for (const line of (await readFile(file, 'utf8')).split(/\r?\n/)) if (line.trim()) lines.push(parsePlain(line, lines.at(-1)));
-      return lines.slice(-LOG_LIMIT);
-    },
+    log: (id) => this.readLog(id, store.gameDir(store.getInstance(id).id)),
 
     worlds: async (id) => {
       const instance = store.getInstance(id);
@@ -549,17 +588,81 @@ export class Service {
       return { ...list, quickPlay };
     },
     backupWorld: (id, world) => store.backupWorld(store.getInstance(id).id, world),
-    worldDetails: (id, world) => worldDetails(store.getInstance(id).id, world),
-    worldSize: (id, world) => worldSize(store.getInstance(id).id, world),
-    worldChunks: (id, world) => worldChunks(store.getInstance(id).id, world),
-    showWorld: async (id, world) => {
-      const problem = await shell.openPath(worldFolder(store.getInstance(id).id, world));
+    worldDetails: async (of) => {
+      if (!('server' in of)) return worldDetails(await this.world(of));
+      return servers.serverWorldDetails(of.server, this.runner.isActive(of.server));
+    },
+    worldSize: async (of) => worldSize(await this.world(of)),
+    worldChunks: async (of) => worldChunks(await this.world(of)),
+    showWorld: async (of) => {
+      const problem = await shell.openPath((await this.world(of)).folder);
       if (problem) throw new Error(problem);
     },
-    playerNames: (id, world, ids) => playerNames(store.getInstance(id).id, world, ids),
+    playerNames: async (of, ids) => playerNames(await this.world(of), ids),
     screenshots: (id) => store.listScreenshots(store.getInstance(id).id),
     openScreenshot: async (id, file) => {
       const problem = await shell.openPath(join(store.gameDir(store.getInstance(id).id), 'screenshots', plainName(file)));
+      if (problem) throw new Error(problem);
+    },
+
+    pickServerPack: async () => {
+      const [path] = await this.pick({ title: 'Choose a server pack', properties: ['openFile'], filters: [{ name: 'Server pack', extensions: ['zip'] }] });
+      if (!path) return null;
+      const zip = await openZip(path).catch(() => {
+        throw new Error("That file isn't a zip.");
+      });
+      let pack: ServerPack;
+      try {
+        pack = await readServerPack(zip, path);
+      } finally {
+        zip.close();
+      }
+      this.packs.add(path);
+      return pack;
+    },
+    createServer: async (input) => {
+      if (input.pack && !this.packs.has(input.pack)) throw new Error('Choose the server pack again.');
+      // A world that is being played is only half saved.
+      if (input.world) this.busy(input.world.instanceId);
+      return servers.createServer(input);
+    },
+    updateServer: async (id, patch) => void (await servers.patchServer(id, servers.cleanServerPatch(patch))),
+    markServerOpened: async (id) => void (await servers.patchServer(id, { lastOpened: Date.now() })),
+    deleteServer: async (id) => {
+      this.serverOff(id);
+      const { name } = servers.getServer(id);
+      const sure = await this.ask(`Delete ${name}?`, 'This removes its world, mods and settings for good.', 'Delete');
+      if (!sure) return false;
+      this.serverOff(id);
+      await servers.deleteServer(id);
+      this.runner.forget(id);
+      this.logs.delete(id);
+      return true;
+    },
+    serverSize: (id) => folderSize(servers.serverDir(servers.getServer(id).id)),
+    serverOptions: servers.serverOptions,
+    setServerOptions: async (id, patch) => {
+      this.serverOff(id);
+      return servers.setServerOptions(id, patch);
+    },
+    startServer: async (id) => {
+      if (this.runner.isActive(servers.getServer(id).id)) return;
+      this.logs.set(id, []);
+      await this.runner.start(id, this.settings.checkFiles);
+    },
+    stopServer: async (id) => this.runner.stop(id),
+    killServer: async (id) => {
+      const { name } = servers.getServer(id);
+      if (await this.ask(`Force ${name} to stop?`, 'Everything since the last save is lost.', 'Force stop')) this.runner.kill(id);
+    },
+    serverCommand: async (id, text) => this.runner.command(id, String(text)),
+    serverLog: (id) => this.readLog(id, servers.serverDir(servers.getServer(id).id)),
+    openServerFolder: async (id, sub = 'root') => {
+      const names = { root: '', mods: 'mods', logs: 'logs' };
+      if (!(sub in names)) return;
+      const dir = join(servers.serverDir(servers.getServer(id).id), names[sub]);
+      await mkdir(dir, { recursive: true });
+      const problem = await shell.openPath(dir);
       if (problem) throw new Error(problem);
     },
 
@@ -627,6 +730,22 @@ export class Service {
       await shell.openExternal(url);
     },
   };
+
+  private async world(of: WorldOf): Promise<SavedWorld> {
+    return 'server' in of ? servers.serverWorld(of.server) : instanceWorld(store.getInstance(of.instance).id, of.world);
+  }
+
+  /** What was logged since the launcher started, or else the log file from the last time. */
+  private async readLog(id: string, dir: string): Promise<LogLine[]> {
+    const live = this.logs.get(id);
+    if (live?.length) return live;
+    const file = join(dir, 'logs', 'latest.log');
+    const info = await stat(file).catch(() => undefined);
+    if (!info || info.size > 32 * 1024 ** 2) return [];
+    const lines: LogLine[] = [];
+    for (const line of (await readFile(file, 'utf8')).split(/\r?\n/)) if (line.trim()) lines.push(parsePlain(line, lines.at(-1)));
+    return lines.slice(-LOG_LIMIT);
+  }
 
   private kind(kind: ContentKind): ContentKind {
     if (!(kind in content.FOLDERS)) throw new Error(`Unknown kind of content: ${kind}`);

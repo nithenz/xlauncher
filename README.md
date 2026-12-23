@@ -7,6 +7,7 @@ A Minecraft launcher for macOS, Windows and Linux, built with Electron 45, React
 - Modpacks, mods, resource packs and shaders from Modrinth, with dependencies and updates
 - `.mrpack` import and export, world backups, screenshots and a live game console
 - Opens a world or server directly (Minecraft 1.20 and newer)
+- Hosts servers on your own computer: vanilla, Fabric and Forge, from Minecraft 1.2.5 on, also from a server pack
 
 ## Run it
 
@@ -114,12 +115,15 @@ src/shared/      Types both sides use
 scripts/         The devcontainer server and its native client
 ```
 
-The game folder mirrors `.minecraft` (`versions`, `libraries`, `assets`), so Forge's own installer works in it. Each instance has its own folder under `instances/`.
+The game folder mirrors `.minecraft` (`versions`, `libraries`, `assets`), so Forge's own installer works in it. Each instance has its own folder under `instances/`, and each server under `servers/`.
+
+Servers share downloads and Java with the instances. Quitting the launcher stops them, after they have saved their world.
 
 ## Not supported yet
 
 - CurseForge, which needs an API key from them
 - The Quilt loader
+- Servers with NeoForge, and joining a server from outside your network without port forwarding
 - Minecraft on ARM Linux, because Mojang publishes no native libraries for it
 
 ## Old versions on Apple silicon

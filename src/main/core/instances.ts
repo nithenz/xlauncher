@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Instance, InstancePatch, NewInstance, Screenshot, World, WorldList } from '@shared/types';
-import { sortInstances } from '@shared/sort';
+import { sortItems } from '@shared/sort';
 import { copyName, LOADERS, SCENES } from '@shared/types';
 import { exists, plainName, readJson, writeJson } from './files';
 import { asMap, parseNbt } from './nbt';
@@ -31,7 +31,7 @@ export async function loadInstances(): Promise<void> {
 }
 
 /** Most recently played first, then newest first. */
-export const listInstances = (): Instance[] => sortInstances([...all.values()], 'played');
+export const listInstances = (): Instance[] => sortItems([...all.values()], 'played');
 
 export function getInstance(id: string): Instance {
   const instance = all.get(id);
@@ -71,9 +71,9 @@ export function cleanPatch(patch: InstancePatch): InstancePatch {
   return out;
 }
 
-function newId(name: string): string {
+export function newId(name: string, kind = 'instance'): string {
   const slug = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-  return `${slug || 'instance'}-${randomBytes(3).toString('hex')}`;
+  return `${slug || kind}-${randomBytes(3).toString('hex')}`;
 }
 
 export async function createInstance(

@@ -26,11 +26,15 @@ export const paths = {
   get instances() {
     return join(root, 'instances');
   },
+  get servers() {
+    return join(root, 'servers');
+  },
   get cache() {
     return join(root, 'cache');
   },
   versionJson: (id: string) => join(root, 'versions', id, `${id}.json`),
   versionJar: (id: string) => join(root, 'versions', id, `${id}.jar`),
+  serverJar: (id: string) => join(root, 'versions', id, `${id}-server.jar`),
 };
 
 export async function setRoot(dir: string): Promise<void> {

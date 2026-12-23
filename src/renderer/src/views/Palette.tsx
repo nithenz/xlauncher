@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { versionLine } from '../format';
-import { go, nextInstance, openDialog, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showInstance, showWorld, stop, useStore } from '../store';
+import { go, newPage, nextInstance, openDialog, openPalette, phaseOf, play, saveSettings, selectedInstance, showGrid, showInstance, showWorld, stop, useStore } from '../store';
 import { Chunk, Key } from '../ui';
 
 interface Entry { id: string; run: () => void; content: ReactNode }
@@ -12,6 +12,7 @@ export function Palette() {
   const current = useStore(nextInstance);
   const selected = useStore(selectedInstance);
   const running = useStore((s) => (current ? phaseOf(s.sessions[current.id]) !== 'idle' : false));
+  const fresh = useStore((s) => newPage(s.route));
   const back = useRef(document.activeElement as HTMLElement | null);
   const close = () => openPalette(false);
   useEffect(() => () => back.current?.focus?.(), []);
@@ -24,8 +25,10 @@ export function Palette() {
       : { label: `Play ${current.name}`, run: () => play(current.id) }] : []),
     { label: 'Show every instance as a grid', key: <Key of="G" />, run: showGrid },
     ...(selected ? [{ label: 'Go to the selected world', key: <Key of="1" />, run: () => showWorld(selected.id) }] : []),
-    { label: 'New instance', key: <Key of="N" />, run: () => go({ page: 'new' }) },
+    { label: 'New instance', key: fresh === 'new' && <Key of="N" />, run: () => go({ page: 'new' }) },
     { label: 'Discover modpacks and mods', key: <Key of="2" />, run: () => go({ page: 'discover' }) },
+    { label: 'Servers', key: <Key of="3" />, run: () => go({ page: 'servers' }) },
+    { label: 'New server', key: fresh === 'new-server' && <Key of="N" />, run: () => go({ page: 'new-server' }) },
     { label: 'Open settings', key: <Key of="," />, run: () => go({ page: 'settings' }) },
     { label: `Switch to the ${dark ? 'light' : 'dark'} theme`, run: () => saveSettings({ theme: dark ? 'light' : 'dark' }) },
     { label: 'About XLauncher', run: () => openDialog('about') },

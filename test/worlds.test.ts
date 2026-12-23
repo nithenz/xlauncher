@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInstance, gameDir, loadInstances } from '../src/main/core/instances';
 import { offlineId } from '../src/main/core/offline-names';
 import { setRoot } from '../src/main/core/paths';
-import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from '../src/main/core/worlds';
+import { createServer, loadServers, serverDir, serverWorld, serverWorldDetails, setServerOptions } from '../src/main/core/servers';
+import { instanceWorld, playerNames, worldChunks, worldDetails, worldSize } from '../src/main/core/worlds';
 
 type Tag = [type: number, data: Buffer];
 const write = (size: number, fill: (b: Buffer) => void) => {
@@ -41,9 +42,10 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
+const home = () => instanceWorld(id, 'Home');
 const save = async (files: Record<string, Buffer | string>) => {
   for (const [name, data] of Object.entries(files)) {
-    const path = join(worldFolder(id, 'Home'), name);
+    const path = join(home().folder, name);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data);
   }
@@ -69,8 +71,8 @@ describe('world details', () => {
       [`players/stats/${UUID}.json`]: JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:play_time': 24_000, 'minecraft:deaths': 4 } } }),
     });
     await writeFile(join(gameDir(id), 'usercache.json'), JSON.stringify([{ name: 'Alex', uuid: FRIEND, expiresOn: '2026-12-01 00:00:00 +0000' }]));
-    expect(await worldDetails(id, 'Home')).toEqual({
-      path: worldFolder(id, 'Home'), readable: true, seed: String(SEED), version: '26.2', difficulty: 'hard', locked: true, cheats: true, age: 3600,
+    expect(await worldDetails(home())).toEqual({
+      path: home().folder, readable: true, seed: String(SEED), version: '26.2', difficulty: 'hard', locked: true, cheats: true, age: 3600,
       spawn: { x: 8, y: 64, z: -12, dimension: 'minecraft:overworld' }, brands: ['vanilla', 'fabric'], mods: [], packs: ['fabric-api', 'terralith.zip'],
       player: { position: { x: -1, y: 70, z: 3, dimension: 'minecraft:the_nether' }, level: 31, played: 1200, deaths: 4 },
       players: [{ id: FRIEND, name: 'Alex', played: 2400 }, { id: UUID, name: undefined, played: 1200 }],
@@ -92,7 +94,7 @@ describe('world details', () => {
       [`playerdata/${UUID}.dat`]: nbt({}),
       [`stats/${UUID}.json`]: '{"stats":{}}',
     });
-    expect(await worldDetails(id, 'Home')).toMatchObject({
+    expect(await worldDetails(home())).toMatchObject({
       seed: '42', difficulty: 'normal', locked: false, cheats: undefined, spawn: { x: 1, y: 2, z: 3, dimension: 'minecraft:overworld' },
       mods: [{ id: 'create', version: '6.0.4' }, { id: 'jei', version: '19.21.0' }], packs: [], players: [{ id: UUID }],
       player: { position: { dimension: 'twilightforest:twilight_forest' }, deaths: 0, played: undefined },
@@ -108,7 +110,7 @@ describe('world details', () => {
       }),
       [`stats/${UUID}.json`]: '{"stat.playOneMinute":2000,"stat.deaths":7}',
     });
-    expect(await worldDetails(id, 'Home')).toMatchObject({
+    expect(await worldDetails(home())).toMatchObject({
       seed: String(SEED), mods: [{ id: 'forge' }, { id: 'ic2' }], player: { position: { dimension: 'minecraft:the_nether' }, played: 100, deaths: 7 },
     });
   });
@@ -124,18 +126,18 @@ describe('world details', () => {
         }),
       }),
     });
-    expect((await worldDetails(id, 'Home')).mods).toEqual([{ id: 'adorn' }, { id: 'create' }]);
+    expect((await worldDetails(home())).mods).toEqual([{ id: 'adorn' }, { id: 'create' }]);
   });
 
   it('takes the names from the files of worlds before 1.7.6', async () => {
     await save({ 'level.dat': nbt({ Data: map({ RandomSeed: long(1n) }) }), 'players/Steve.dat': nbt({}), 'players/Alex.dat': nbt({}) });
-    expect((await worldDetails(id, 'Home')).players).toEqual([{ id: 'Alex', name: 'Alex' }, { id: 'Steve', name: 'Steve' }]);
+    expect((await worldDetails(home())).players).toEqual([{ id: 'Alex', name: 'Alex' }, { id: 'Steve', name: 'Steve' }]);
   });
 
   it('says so when level.dat is damaged, and still measures the world', async () => {
     await save({ 'level.dat': 'nonsense', 'region/r.0.0.mca': Buffer.alloc(100) });
-    expect(await worldDetails(id, 'Home')).toMatchObject({ readable: false, brands: [], mods: [], packs: [], players: [], player: undefined });
-    expect(await worldSize(id, 'Home')).toBe(108);
+    expect(await worldDetails(home())).toMatchObject({ readable: false, brands: [], mods: [], packs: [], players: [], player: undefined });
+    expect(await worldSize(home())).toBe(108);
   });
 
   it('counts the chunks of each dimension, in either layout', async () => {
@@ -145,17 +147,17 @@ describe('world details', () => {
       'DIM-1/region/r.0.0.mca': region(1, 2), 'DIM1/data/raids.dat': '', 'DIM7/region/r.0.0.mca': region(3),
       'dimensions/moons/far/first/region/r.0.0.mca': region(1, 2, 3, 4, 5),
     });
-    expect(await worldChunks(id, 'Home')).toEqual([
+    expect(await worldChunks(home())).toEqual([
       { dimension: 'moons:far/first', count: 5 }, { dimension: 'minecraft:overworld', count: 4 }, { dimension: 'minecraft:the_nether', count: 2 }, { dimension: 'DIM7', count: 1 },
     ]);
-    await rm(worldFolder(id, 'Home'), { recursive: true });
+    await rm(home().folder, { recursive: true });
     await save({ 'dimensions/minecraft/overworld/region/r.0.0.mca': region(1, 2), 'dimensions/minecraft/the_end/region/r.0.0.mca': region(1) });
-    expect(await worldChunks(id, 'Home')).toEqual([{ dimension: 'minecraft:overworld', count: 2 }, { dimension: 'minecraft:the_end', count: 1 }]);
+    expect(await worldChunks(home())).toEqual([{ dimension: 'minecraft:overworld', count: 2 }, { dimension: 'minecraft:the_end', count: 1 }]);
   });
 
   it('only looks inside the saves folder', async () => {
-    await expect(worldDetails(id, 'Gone')).rejects.toThrow('gone');
-    await expect(worldDetails(id, '../mods')).rejects.toThrow('Invalid name');
+    await expect(worldDetails(instanceWorld(id, 'Gone'))).rejects.toThrow('gone');
+    expect(() => instanceWorld(id, '../mods')).toThrow('Invalid name');
   });
 });
 
@@ -165,9 +167,9 @@ it('asks Mojang only for the names of accounts, and only once', async () => {
   const fetch = vi.fn(async (url: string) => (url.endsWith(UUID.replaceAll('-', '')) ? Response.json({ name: 'Steve' }) : new Response(null, { status: 204 })));
   vi.stubGlobal('fetch', fetch);
   try {
-    expect(await playerNames(id, 'Home', [UUID, FRIEND, offline, '../../config'])).toEqual({ [UUID]: 'Steve' });
+    expect(await playerNames(home(), [UUID, FRIEND, offline, '../../config'])).toEqual({ [UUID]: 'Steve' });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(await playerNames(id, 'Home', [UUID])).toEqual({ [UUID]: 'Steve' });
+    expect(await playerNames(home(), [UUID])).toEqual({ [UUID]: 'Steve' });
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally {
     vi.unstubAllGlobals();
@@ -189,5 +191,46 @@ it('works out who played without an account from names that are mentioned somewh
   const other = await createInstance({ name: 'Other', scene: 'cherry', mc: '26.2', loader: 'fabric', ram: 4 });
   await writeFile(join(gameDir(other.id), 'usercache.json'), JSON.stringify([{ name: 'InOtherCopy', uuid: ids.InOtherCopy }]));
   const { Nowhere: missing, ...found } = ids;
-  expect(await playerNames(id, 'Home', [...Object.values(found), missing!])).toEqual(Object.fromEntries(Object.entries(found).map(([name, uuid]) => [uuid, name])));
+  expect(await playerNames(home(), [...Object.values(found), missing!])).toEqual(Object.fromEntries(Object.entries(found).map(([name, uuid]) => [uuid, name])));
+});
+
+describe('the world of a server', () => {
+  const server = { name: 'Ours', scene: 'city', mc: '26.2', loader: 'vanilla', ram: 2, eula: true } as const;
+
+  it('is the folder that its server.properties names, and has the names that the server saw', async () => {
+    await loadServers();
+    const { id: ours } = await createServer(server);
+    expect(await serverWorld(ours)).toEqual({ folder: join(serverDir(ours), 'world'), home: serverDir(ours) });
+    await writeFile(join(serverDir(ours), 'server.properties'), 'level-name=Plots\nserver-port=25565\n');
+    const world = await serverWorld(ours);
+    expect(world.folder).toBe(join(serverDir(ours), 'Plots'));
+    await mkdir(join(world.folder, 'players', 'data'), { recursive: true });
+    await writeFile(join(world.folder, 'level.dat'), nbt({ Data: map({ Time: long(72_000n), Version: map({ Name: text('26.2') }) }) }));
+    await writeFile(join(world.folder, 'players', 'data', `${FRIEND}.dat`), nbt({}));
+    await writeFile(join(serverDir(ours), 'usercache.json'), JSON.stringify([{ name: 'Alex', uuid: FRIEND }]));
+    expect(await worldDetails(world)).toMatchObject({ readable: true, version: '26.2', age: 3600, player: undefined, players: [{ id: FRIEND, name: 'Alex' }] });
+  });
+
+  it('has no details before there is a save, and takes the difficulty of older ones from the server', async () => {
+    await loadServers();
+    const { id: ours } = await createServer(server);
+    expect(await serverWorldDetails(ours, false)).toBeNull();
+    const { folder } = await serverWorld(ours);
+    await mkdir(join(folder, 'region'), { recursive: true });
+    // A new world has chunks before it has a level.dat. That is only a problem once the server is off.
+    expect(await serverWorldDetails(ours, true)).toBeNull();
+    expect(await serverWorldDetails(ours, false)).toMatchObject({ readable: false });
+    await setServerOptions(ours, { difficulty: 'hard' });
+    await writeFile(join(folder, 'level.dat'), nbt({ Data: map({ RandomSeed: long(SEED) }) }));
+    expect(await serverWorldDetails(ours, true)).toMatchObject({ readable: true, seed: String(SEED), difficulty: 'hard' });
+    await writeFile(join(folder, 'level.dat'), nbt({ Data: map({ Difficulty: byte(1) }) }));
+    expect(await serverWorldDetails(ours, true)).toMatchObject({ difficulty: 'easy' });
+  });
+
+  it('is not looked for outside the folder of the server', async () => {
+    await loadServers();
+    const { id: ours } = await createServer(server);
+    await writeFile(join(serverDir(ours), 'server.properties'), 'level-name=../../elsewhere\n');
+    await expect(serverWorld(ours)).rejects.toThrow('outside its own folder');
+  });
 });

@@ -1,20 +1,28 @@
 import { create } from 'zustand';
-import { sortInstances } from '@shared/sort';
-import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
+import { sortItems } from '@shared/sort';
+import type { Command, ContentKind, Instance, Job, LogLine, Server, ServerSession, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
 export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Libraries' | 'Paths';
+export type ServerTab = 'Details' | 'World' | 'Console' | 'Options';
 export type Route =
   | { page: 'library' }
   | { page: 'instance'; id: string; tab: Tab }
   /** With an instance to install to, and what to look for. */
   | { page: 'discover'; target?: string; kind?: ContentKind }
+  /** With the server to show. Without one it is the last one that was started. */
+  | { page: 'servers'; id?: string; tab?: ServerTab }
   | { page: 'settings' }
-  | { page: 'new' };
+  | { page: 'new' }
+  | { page: 'new-server' };
 
 /** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
-export const TABS = [['library', 'Library'], ['discover', 'Discover']] as const;
-export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
+export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['servers', 'Servers']] as const;
+export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page === 'new-server' ? 'servers' : page);
+/** The form for what the open tab is about, which ⌘N or Ctrl N opens. */
+export const newPage = (route: Route) => (tabOf(route) === 'servers' ? 'new-server' : 'new');
+/** The pages with a form, which close to where they were opened from. */
+const isForm = ({ page }: Route) => page === 'new' || page === 'new-server';
 
 /** What is open on top of the page. Forking has the instance it is about. */
 export type Dialog = 'about' | { fork: string };
@@ -25,12 +33,13 @@ export interface ToastAction {
   run: () => Promise<void>;
 }
 
-interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
+interface State extends Omit<Snapshot, 'sessions' | 'serverSessions' | 'jobs'> {
   ready: boolean;
   sessions: Record<string, Session>;
+  serverSessions: Record<string, ServerSession>;
   jobs: Record<string, Job>;
   route: Route;
-  /** Where New instance was opened from. */
+  /** Where a form was opened from. */
   back: Route;
   /** The instance picked in the library, or empty for none. Then the library shows the overview. */
   selected: string;
@@ -47,6 +56,8 @@ export const useStore = create<State>(() => ({
   settings: {} as Settings,
   accounts: [],
   sessions: {},
+  servers: [],
+  serverSessions: {},
   jobs: {},
   signInReady: false,
   gameDir: '',
@@ -84,7 +95,7 @@ export async function attempt<T>(work: Promise<T> | (() => Promise<T>)): Promise
   }
 }
 
-export const go = (route: Route) => set((s) => ({ route, back: s.route.page === 'new' ? s.back : s.route, palette: false }));
+export const go = (route: Route) => set((s) => ({ route, back: isForm(s.route) ? s.back : s.route, palette: false }));
 export const goBack = () => go(get().back);
 /** Goes to the tab next to the current one, and around at the ends. From a page that is no tab, it goes to the first or the last one. */
 function stepTab(by: 1 | -1) {
@@ -131,7 +142,7 @@ export function showGrid() {
 export const selectedInstance = (s: State): Instance | undefined => s.instances.find((i) => i.id === s.selected);
 
 /** The instance to play when none is named: the selected one, or else the last played one, which the overview offers. */
-export const nextInstance = (s: State): Instance | undefined => selectedInstance(s) ?? sortInstances(s.instances, 'played')[0];
+export const nextInstance = (s: State): Instance | undefined => selectedInstance(s) ?? sortItems(s.instances, 'played')[0];
 
 export const installing = (jobs: Record<string, Job>, instanceId: string) =>
   Object.values(jobs).find((j) => j.instanceId === instanceId && (j.state === 'running' || j.state === 'paused'));
@@ -147,6 +158,16 @@ export function play(id: string, target?: { world?: string; server?: string }) {
   void attempt(xl.launch(id, target));
 }
 export const stop = (id: string) => void attempt(xl.stop(id));
+
+export const serverPhase = (session: ServerSession | undefined) => session?.phase ?? 'ended';
+/** Shows a server and remembers that it was opened. Going through the list with the arrow keys only shows it. */
+export function showServer(id: string) {
+  go({ page: 'servers', id });
+  const lastOpened = Date.now();
+  set((s) => ({ servers: s.servers.map((x) => (x.id === id ? { ...x, lastOpened } : x)) }));
+  // As with instances, failing to save it is nothing to bother anyone with.
+  xl.markServerOpened(id).catch(() => {});
+}
 
 /** Copies an instance and opens the copy. */
 export async function fork(id: string, worlds: boolean) {
@@ -190,10 +211,13 @@ function command(name: Command) {
     case 'world': return showWorld();
     case 'grid': return showGrid();
     case 'discover': return go({ page: 'discover' });
+    case 'servers': return go({ page: 'servers' });
     case 'settings': return go({ page: 'settings' });
     case 'previous-tab': return stepTab(-1);
     case 'next-tab': return stepTab(1);
+    case 'new': return go({ page: newPage(get().route) });
     case 'new-instance': return go({ page: 'new' });
+    case 'new-server': return go({ page: 'new-server' });
     case 'palette': return openPalette(!get().palette);
     case 'play': return current() ? play(current()) : undefined;
     case 'stop': return current() ? stop(current()) : undefined;
@@ -226,22 +250,37 @@ export async function start() {
         }
         return;
       }
+      case 'servers': return set({ servers: payload as Server[] });
+      case 'serverSession': {
+        const session = payload as ServerSession;
+        const before = get().serverSessions[session.serverId]?.phase;
+        set((s) => ({ serverSessions: { ...s.serverSessions, [session.serverId]: session } }));
+        // Whoever is looking at it sees this on the page.
+        const { route } = get();
+        const name = get().servers.find((s) => s.id === session.serverId)?.name;
+        if (route.page === 'servers' || !name || before === session.phase) return;
+        const open = { label: 'Show server', run: async () => showServer(session.serverId) };
+        if (session.phase === 'running') toast(`${name} is ready.`, false, open);
+        if (session.phase === 'ended' && session.error) toast(`${name}: ${session.error}`, true, open);
+        return;
+      }
       case 'job': {
         const job = payload as Job;
         if (job.state === 'failed' && job.error) toast(`${job.title}: ${job.error}`, true);
         return set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
       }
       case 'log': {
-        const { instanceId, lines } = payload as { instanceId: string; lines: LogLine[] };
-        return logListeners.forEach((listener) => listener(instanceId, lines));
+        const { id, lines } = payload as { id: string; lines: LogLine[] };
+        return logListeners.forEach((listener) => listener(id, lines));
       }
       case 'command': return command(payload as Command);
     }
   });
-  const { sessions, jobs, ...rest } = await xl.snapshot();
+  const { sessions, serverSessions, jobs, ...rest } = await xl.snapshot();
   set({
     ...rest,
     sessions: Object.fromEntries(sessions.map((s) => [s.instanceId, s])),
+    serverSessions: Object.fromEntries(serverSessions.map((s) => [s.serverId, s])),
     jobs: Object.fromEntries(jobs.map((j) => [j.id, j])),
     ready: true,
   });

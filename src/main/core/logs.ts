@@ -3,6 +3,7 @@ import type { LogLevel, LogLine } from '@shared/types';
 const LEVELS: Record<string, LogLevel> = {
   TRACE: 'DEBUG', DEBUG: 'DEBUG', INFO: 'INFO', WARN: 'WARN', WARNING: 'WARN',
   ERROR: 'ERROR', FATAL: 'ERROR', SEVERE: 'ERROR',
+  FINEST: 'DEBUG', FINER: 'DEBUG', FINE: 'DEBUG', CONFIG: 'DEBUG',
 };
 
 const clock = (ms: number) => {
@@ -21,12 +22,15 @@ const cdata = (event: string, tag: string) =>
 
 const PLAIN = /^\[(?:\d+\w+\d* )?(\d\d:\d\d:\d\d)(?:\.\d+)?\] \[[^\]]*?\/?([A-Z]+)\](?: \[[^\]]*\])?:? ?(.*)$/;
 
+/** How servers before 1.7 write: "2013-07-08 19:02:11 [INFO] text". Forge puts "[Minecraft-Server]" in front of what the game says. */
+const OLD = /^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d) \[([A-Z]+)\] ?(?:\[Minecraft-Server\] )?(.*)$/;
+
 /** Libraries that write past Minecraft's own log mark their lines themselves: "[mvk-warn] ..." or "WARNING: ...". */
 const TAGGED = /^(?:\[\w+-([a-z]+)\]|([A-Z]+):) /;
 
 /** Reads a line in the "[19:02:11] [Render thread/INFO]: text" form that log files use. */
 export function parsePlain(line: string, previous?: LogLine): LogLine {
-  const match = PLAIN.exec(line);
+  const match = PLAIN.exec(line) ?? OLD.exec(line);
   if (match && LEVELS[match[2]!]) return { time: match[1]!, level: LEVELS[match[2]!]!, text: match[3]! };
   const tag = TAGGED.exec(line);
   const tagged = tag && LEVELS[(tag[1] ?? tag[2]!).toUpperCase()];

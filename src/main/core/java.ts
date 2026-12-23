@@ -52,6 +52,14 @@ export function javaEnv(env = process.env): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !skip.includes(name)));
 }
 
+/** Why Java didn't start, in words that say what to do about it. */
+export function startProblem(error: NodeJS.ErrnoException): string {
+  const intel = process.platform === 'darwin' && process.arch === 'arm64' && (error.errno === -86 || /Unknown system error -86|EBADARCH/.test(error.message));
+  return intel
+    ? 'This Minecraft version only runs on Intel Java, which needs Rosetta. Run "softwareupdate --install-rosetta" in Terminal, then try again.'
+    : `Couldn't start Java: ${error.message}`;
+}
+
 const runtimeList = () => fetchCached<RuntimeList>('java-runtimes', RUNTIMES, 6 * 3600_000);
 
 const platformKey = ({ os, arch }: Target) =>
