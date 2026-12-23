@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { groupItems, sortItems, type ItemGroup, type Listed } from '@shared/sort';
 import type { Settings } from '@shared/types';
 import type { Choice } from '../filter';
@@ -47,6 +47,55 @@ export function useArranged<T extends Listed>(list: List, all: T[]): { groups: I
     const groups = groupItems(sortItems(all, sort), group, today, never);
     return { groups, items: groups.flatMap((g) => g.items), sort, group };
   }, [all, sort, group, today, never]);
+}
+
+/** The buttons of a list's items, in the order they are shown. */
+export const itemsIn = (list: RefObject<HTMLElement | null>) => [...(list.current?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? [])];
+
+/** Finds the item above or below another one. A row that doesn't reach that far gives its last one. */
+function inNextRow(items: HTMLElement[], from: number, step: number): number {
+  const start = items[from];
+  let at = from;
+  while (items[at] && items[at]!.offsetTop === start!.offsetTop) at += step;
+  const row = items[at]?.offsetTop;
+  return row === undefined ? at : items.findLastIndex((item) => item.offsetTop === row && item.offsetLeft <= start!.offsetLeft);
+}
+
+/**
+ * The arrow keys pick another item, unless something outside the list has the focus. Up and down go to the next row, also
+ * when that is in another group. Left and right are for a grid only. With none selected, they start at the first item, or
+ * at the last one when going back.
+ */
+export function useArrows(list: RefObject<HTMLElement | null>, items: { id: string }[], selected: string | undefined, pick: (id: string) => void, grid = false) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      const rows = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const step = rows ?? (grid ? { ArrowRight: 1, ArrowLeft: -1 }[e.key] : undefined);
+      const focused = document.activeElement ?? document.body;
+      const inList = !!list.current?.contains(focused);
+      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.dialog || !(inList || focused === document.body)) return;
+      e.preventDefault();
+      const buttons = itemsIn(list);
+      const from = items.findIndex((i) => i.id === selected);
+      const at = from < 0 ? (step > 0 ? 0 : buttons.length - 1) : rows ? inNextRow(buttons, from, rows) : from + step;
+      const button = buttons[at];
+      if (!items[at] || !button) return;
+      pick(items[at].id);
+      button.scrollIntoView({ block: 'nearest' });
+      if (inList) button.focus();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+}
+
+/** Brings the selected item into view, at the start and when something changes that can move it. */
+export function useInView(list: RefObject<HTMLElement | null>, changes: unknown[]) {
+  useEffect(() => {
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, changes);
 }
 
 /** The heading of a list, with the button that sorts and groups it. */

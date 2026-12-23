@@ -160,11 +160,9 @@ export function play(id: string, target?: { world?: string; server?: string }) {
 export const stop = (id: string) => void attempt(xl.stop(id));
 
 export const serverPhase = (session: ServerSession | undefined) => session?.phase ?? 'ended';
-/** Shows a server and remembers that it was opened, unless it already was and this only goes to another tab. */
-export function showServer(id: string, tab?: ServerTab) {
-  const { route } = get();
-  go({ page: 'servers', id, tab });
-  if (route.page === 'servers' && route.id === id) return;
+/** Shows a server and remembers that it was opened. Going through the list with the arrow keys only shows it. */
+export function showServer(id: string) {
+  go({ page: 'servers', id });
   const lastOpened = Date.now();
   set((s) => ({ servers: s.servers.map((x) => (x.id === id ? { ...x, lastOpened } : x)) }));
   // As with instances, failing to save it is nothing to bother anyone with.

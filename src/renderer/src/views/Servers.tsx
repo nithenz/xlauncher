@@ -3,9 +3,9 @@ import type { Server, ServerOptions, ServerSession } from '@shared/types';
 import { DEFAULT_PORT, DIFFICULTIES, GAME_MODES, LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
 import { dayInline, titleSize, versionLine } from '../format';
-import { attempt, go, phaseOf, play, serverPhase, showServer, toast, useStore, type ServerTab } from '../store';
+import { attempt, go, leaveField, phaseOf, play, serverPhase, showServer, toast, useStore, type ServerTab } from '../store';
 import { Chunk, Memory, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, Switch, useEscape, worldColor } from '../ui';
-import { Groups, ListHeading, useArranged } from './Arrange';
+import { Groups, ListHeading, useArranged, useArrows, useInView } from './Arrange';
 import { Field, LOOKS } from './Instance';
 import { LogView } from './LogView';
 
@@ -16,13 +16,12 @@ const capital = (word: string) => `${word[0]!.toUpperCase()}${word.slice(1)}`;
 export function ServersPage({ id, tab = 'Console' }: { id?: string; tab?: ServerTab }) {
   const servers = useStore((s) => s.servers);
   const server = servers.find((s) => s.id === id) ?? servers[0];
-  const { groups, sort, group } = useArranged('servers', servers);
+  const { groups, items, sort, group } = useArranged('servers', servers);
   const list = useRef<HTMLDivElement>(null);
   useEscape(() => go({ page: 'library' }));
-  // Starting it or another order can move it out of view.
-  useEffect(() => {
-    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [sort, group, server?.lastStarted, server?.lastOpened]);
+  // Going through the list stays on the tab that is open, and doesn't count as opening each server.
+  useArrows(list, items, server?.id, (to) => go({ page: 'servers', id: to, tab }));
+  useInView(list, [sort, group, server?.lastStarted, server?.lastOpened]);
   if (!server) return <Empty />;
   return (
     <div className="page">
@@ -60,7 +59,11 @@ function Row({ server, on }: { server: Server; on: boolean }) {
     phase === 'running' ? ['Running', 'good'] : phase === 'preparing' ? [`${session!.pct}%`, 'busy']
     : phase === 'starting' ? ['Starting', 'busy'] : phase === 'stopping' ? ['Stopping', 'busy'] : [server.mc, ''];
   return (
-    <button type="button" className="row in-world" style={worldColor(server.scene)} aria-pressed={on} onClick={() => showServer(server.id)}>
+    <button type="button" className="row in-world" style={worldColor(server.scene)} aria-pressed={on} onClick={(e) => {
+      showServer(server.id);
+      // As with instances: a click with the mouse leaves no focus behind, or the arrow keys would outline the server.
+      if (e.detail) e.currentTarget.blur();
+    }}>
       <Chunk scene={server.scene} className="row-art" />
       <b className="clip">{server.name}</b>
       <span className={`mono ${tone}`}>{text}</span>
@@ -73,7 +76,8 @@ function Detail({ server, tab }: { server: Server; tab: ServerTab }) {
   const session = useStore((s) => s.serverSessions[id]);
   return (
     <div className="column in-world" style={worldColor(server.scene)}>
-      <div className="hero">
+      {/* A click with the mouse leaves no focus behind here either, or the list wouldn't get the arrow keys. */}
+      <div className="hero" onClick={(e) => e.detail && leaveField()}>
         <Chunk scene={server.scene} />
         <div className="grow">
           <h1 style={{ fontSize: titleSize(server.name, 48) }} className="clip">{server.name}</h1>
@@ -86,8 +90,8 @@ function Detail({ server, tab }: { server: Server; tab: ServerTab }) {
       </div>
       {session?.phase === 'running' && <Join server={server} session={session} />}
       {session?.phase === 'ended' && session.error && <div className="strip failed" role="alert"><span className="selectable">{session.error}</span></div>}
-      <div className="tabs" role="group" aria-label="Server sections">
-        {TABS.map((t) => <button key={t} type="button" aria-pressed={t === tab} onClick={() => showServer(id, t)}>{t}</button>)}
+      <div className="tabs" role="group" aria-label="Server sections" onClick={(e) => e.detail && leaveField()}>
+        {TABS.map((t) => <button key={t} type="button" aria-pressed={t === tab} onClick={() => go({ page: 'servers', id, tab: t })}>{t}</button>)}
       </div>
       {tab === 'Console' ? <Console id={id} session={session} /> : <Options server={server} off={serverPhase(session) === 'ended'} />}
     </div>

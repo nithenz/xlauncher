@@ -33,14 +33,14 @@ it('makes what the menu item says, whichever tab is open', () => {
   expect(pageAfter('new-server')).toBe('new-server');
 });
 
-it('remembers when a server was opened, but not each time another of its tabs is', () => {
+it('remembers when a server was opened, but not when only the page changes', () => {
   useStore.setState({ servers: [{ id: 'a' }, { id: 'b' }] as Server[] });
   go({ page: 'servers' });
   showServer('a');
-  showServer('a', 'Options');
+  go({ page: 'servers', id: 'b', tab: 'Options' });
+  expect(markServerOpened.mock.calls.flat()).toEqual(['a']);
+  expect(useStore.getState().servers.map((x) => !!x.lastOpened)).toEqual([true, false]);
   showServer('b');
-  showServer('a', 'Console');
-  expect(markServerOpened.mock.calls.flat()).toEqual(['a', 'b', 'a']);
-  expect(useStore.getState().servers.every((x) => x.lastOpened)).toBe(true);
-  expect(useStore.getState().route).toEqual({ page: 'servers', id: 'a', tab: 'Console' });
+  expect(markServerOpened.mock.calls.flat()).toEqual(['a', 'b']);
+  expect(useStore.getState().route).toEqual({ page: 'servers', id: 'b' });
 });

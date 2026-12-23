@@ -11,7 +11,7 @@ import { knownTheme, LIBRARY_LOOKS, lightDark, lookOf } from '../themes';
 import {
   ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, useEscape, useMac, worldColor,
 } from '../ui';
-import { Groups, ListHeading, useArranged } from './Arrange';
+import { Groups, itemsIn, ListHeading, useArranged, useArrows, useInView } from './Arrange';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -22,18 +22,6 @@ const ViewSwitch = () => {
     />
   );
 };
-
-/** The buttons of the instances, in the order they are shown. */
-const itemsIn = (list: RefObject<HTMLElement | null>) => [...(list.current?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? [])];
-
-/** Finds the item above or below another one. A row that doesn't reach that far gives its last one. */
-function inNextRow(items: HTMLElement[], from: number, step: number): number {
-  const start = items[from];
-  let at = from;
-  while (items[at] && items[at]!.offsetTop === start!.offsetTop) at += step;
-  const row = items[at]?.offsetTop;
-  return row === undefined ? at : items.findLastIndex((item) => item.offsetTop === row && item.offsetLeft <= start!.offsetLeft);
-}
 
 function openTab(id: string, tab: Tab) {
   openInstance(id);
@@ -68,41 +56,14 @@ function useEnter(list: RefObject<HTMLElement | null>, instances: Instance[], se
   }, [list, instances, selected, mac]);
 }
 
-/**
- * The arrow keys pick another instance, unless something outside the list has the focus. Up and down go to the next row,
- * also when that is in another group. Left and right are for the grid only. With none selected, they start at the first
- * instance, or at the last one when going back.
- */
-function useArrows(list: RefObject<HTMLElement | null>, instances: Instance[], selected?: Instance) {
+/** The arrow keys only select an instance. Opening one is a click. */
+const select = (selected: string) => useStore.setState({ selected });
+
+/** Keeps the selected instance in view: opening it, pinning it or another order can move it. */
+function useSelectedInView(list: RefObject<HTMLElement | null>, selected?: Instance) {
   const sort = useStore((s) => s.settings.sort);
   const group = useStore((s) => s.settings.group);
-
-  // Coming back to a long list, the selected instance may be further down. Opening it, pinning it or another order can move it too.
-  useEffect(() => {
-    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [list, sort, group, selected?.lastOpened, selected?.pinned]);
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const s = useStore.getState();
-      const rows = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      const step = rows ?? (s.settings.view === 'grid' ? { ArrowRight: 1, ArrowLeft: -1 }[e.key] : undefined);
-      const focused = document.activeElement ?? document.body;
-      const inList = !!list.current?.contains(focused);
-      if (!step || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.palette || s.dialog || !(inList || focused === document.body)) return;
-      e.preventDefault();
-      const items = itemsIn(list);
-      const from = instances.findIndex((i) => i.id === selected?.id);
-      const at = from < 0 ? (step > 0 ? 0 : items.length - 1) : rows ? inNextRow(items, from, rows) : from + step;
-      const item = items[at];
-      if (!instances[at] || !item) return;
-      useStore.setState({ selected: instances[at].id });
-      item.scrollIntoView({ block: 'nearest' });
-      if (inList) item.focus();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [list, instances, selected?.id]);
+  useInView(list, [sort, group, selected?.lastOpened, selected?.pinned]);
 }
 
 /** What makes a button pick an instance: a click selects it and a double click plays it. */
@@ -333,7 +294,8 @@ function World({ instance }: { instance?: Instance }) {
   const { groups, items: instances } = useArranged('instances', useStore((s) => s.instances));
   const list = useRef<HTMLDivElement>(null);
   useEnter(list, instances, instance);
-  useArrows(list, instances, instance);
+  useArrows(list, instances, instance?.id, select);
+  useSelectedInView(list, instance);
 
   return (
     <div className="page">
@@ -526,7 +488,8 @@ function Grid({ instance }: { instance?: Instance }) {
   const { groups, items: instances } = useArranged('instances', useStore((s) => s.instances));
   const tiles = useRef<HTMLDivElement>(null);
   useEnter(tiles, instances, instance);
-  useArrows(tiles, instances, instance);
+  useArrows(tiles, instances, instance?.id, select, true);
+  useSelectedInView(tiles, instance);
   return (
     <main className="column">
       <Banner key={instance?.id ?? 'overview'} instance={instance} />
