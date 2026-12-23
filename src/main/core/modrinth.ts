@@ -1,6 +1,6 @@
 import type { ContentKind, Loader, Project, ProjectType, SearchQuery, SearchResult } from '@shared/types';
 import { LOADERS, SCENES, type Scene } from '@shared/types';
-import { fetchJson } from './http';
+import { fetchJson, HttpError } from './http';
 
 const API = 'https://api.modrinth.com/v2';
 
@@ -117,6 +117,50 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       };
     }),
   };
+}
+
+interface Details {
+  id: string;
+  slug: string;
+  project_type: string;
+  title: string;
+  description: string;
+  icon_url?: string | null;
+  downloads: number;
+  categories?: string[];
+  loaders?: string[];
+  game_versions?: string[];
+}
+
+const TYPES: ProjectType[] = ['modpack', 'mod', 'resourcepack', 'shader'];
+
+export function fromDetails(d: Details): Project {
+  const type = TYPES.find((t) => t === d.project_type);
+  if (!type) throw new Error(`${d.title} is a ${d.project_type}, which XLauncher can't install.`);
+  return {
+    id: d.id,
+    slug: d.slug,
+    type,
+    title: d.title,
+    about: d.description,
+    author: '',
+    icon: d.icon_url ?? undefined,
+    downloads: d.downloads,
+    categories: (d.categories ?? []).filter((c) => !LOADERS.includes(c as Loader) && c !== 'quilt'),
+    loaders: (d.loaders ?? []).filter((l) => LOADERS.includes(l as Loader)),
+    mc: d.game_versions?.filter((v) => RELEASE.test(v)).at(-1),
+    scene: sceneFor(d.title, d.description),
+  };
+}
+
+/** One project, by its id or by the name in its address. */
+export async function project(ref: string): Promise<Project> {
+  if (typeof ref !== 'string' || !ref.trim()) throw new Error('Say which project: its id, or the name in its address on Modrinth.');
+  try {
+    return fromDetails(await get<Details>(`/project/${encodeURIComponent(ref.trim())}`));
+  } catch (error) {
+    throw error instanceof HttpError && error.status === 404 ? new Error(`Modrinth has no project called ${ref.trim()}.`) : error;
+  }
 }
 
 /** The loader names Modrinth files each kind of content under. */

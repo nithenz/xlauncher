@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, screen, Tray } from 'electron';
-import type { Command, Events, Settings } from '@shared/types';
-import { API_METHODS } from '@shared/types';
+import type { Api, Command, Events, Settings } from '@shared/types';
+import { API_METHODS, EVENTS } from '@shared/types';
+import { Control } from './control';
 import { joinInside, plainName, readJson, writeJson } from './core/files';
 import { gameDir } from './core/instances';
 import { setUserAgent } from './core/modrinth';
@@ -42,8 +43,18 @@ let service: Service;
 let quitting = false;
 let waitingFile: string | undefined;
 
+/** Lets xlmc and other programs on this computer call the launcher. */
+const control = new Control({
+  dir: app.getPath('userData'),
+  version: app.getVersion(),
+  methods: API_METHODS,
+  events: EVENTS,
+  call: (method, args) => (service.program[method as keyof Api] as (...a: unknown[]) => Promise<unknown>)(...args),
+});
+
 const emit = <K extends keyof Events>(name: K, payload: Events[K]) => {
   if (window && !window.isDestroyed()) window.webContents.send('xl:event', name, payload);
+  control.emit(name, payload);
 };
 const command = (name: Command) => () => {
   showWindow();
@@ -222,6 +233,9 @@ async function main() {
     }
   });
 
+  // The launcher itself works without it, so it starts either way.
+  await control.start().catch((error: unknown) => console.error("Couldn't open the control socket:", error));
+
   nativeTheme.on('updated', () => {
     if (!mac) window?.setTitleBarOverlay(overlay(service.settings));
   });
@@ -252,7 +266,7 @@ else {
   app.on('will-quit', (event) => {
     if (!service) return;
     event.preventDefault();
-    void service.dispose().finally(() => app.exit());
+    void Promise.allSettled([service.dispose(), control.stop()]).finally(() => app.exit());
   });
   void main();
 }

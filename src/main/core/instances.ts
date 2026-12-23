@@ -4,7 +4,7 @@ import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Instance, InstancePatch, NewInstance, Screenshot, World, WorldList } from '@shared/types';
 import { sortInstances } from '@shared/sort';
-import { copyName, LOADERS, SCENES } from '@shared/types';
+import { copyName, LOADERS, SCENES, WINDOW_SIZE } from '@shared/types';
 import { exists, plainName, readJson, writeJson } from './files';
 import { asMap, parseNbt } from './nbt';
 import { paths } from './paths';
@@ -64,7 +64,7 @@ export function cleanPatch(patch: InstancePatch): InstancePatch {
   if (patch.scene && SCENES.includes(patch.scene)) out.scene = patch.scene;
   if (Number.isFinite(patch.ram)) out.ram = Math.min(64, Math.max(1, Math.round(patch.ram!)));
   if (typeof patch.java === 'string') out.java = patch.java;
-  if (patch.window && /^(default|fullscreen|\d{3,5}x\d{3,5})$/.test(patch.window)) out.window = patch.window;
+  if (patch.window && WINDOW_SIZE.test(patch.window)) out.window = patch.window;
   if (typeof patch.jvmArgs === 'string') out.jvmArgs = patch.jvmArgs.trim();
   if (typeof patch.gameArgs === 'string') out.gameArgs = patch.gameArgs.trim();
   if (typeof patch.pinned === 'boolean') out.pinned = patch.pinned;

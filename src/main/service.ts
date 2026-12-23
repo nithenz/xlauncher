@@ -2,11 +2,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron';
 import type {
   Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
 } from '@shared/types';
+import { settingFits } from '@shared/settings';
 import { LOADERS } from '@shared/types';
 import { fromAccent } from './core/accents';
 import { Accounts, type Vault } from './core/auth';
@@ -65,6 +66,24 @@ const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win
 
 const LOG_LIMIT = 5000;
 const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com'];
+
+/** Whoever calls the Api: the window, or another program through the control socket. */
+interface Caller {
+  /** Whether a path it names is used as it is. The window's isn't: there a file dialog is how the person picks one. */
+  names: boolean;
+  /** Resolves to whether to go ahead with something that can't be undone. */
+  ask(text: string, detail: string, button: string): Promise<boolean>;
+  /** The files or folders to work with. None, when the person cancelled. */
+  pick(options: Electron.OpenDialogOptions): Promise<string[]>;
+  /** Where to save a file. Nothing, when the person cancelled. */
+  save(options: Electron.SaveDialogOptions): Promise<string | undefined>;
+}
+
+const needsPath = async (): Promise<never> => {
+  throw new Error('That needs a path.');
+};
+/** Nobody is there to ask, so a program says everything itself, and has agreed to what it calls. */
+const PROGRAM: Caller = { names: true, ask: async () => true, pick: needsPath, save: needsPath };
 
 interface Running {
   session: Session;
@@ -325,6 +344,12 @@ export class Service {
     return filePaths;
   }
 
+  private async save(options: Electron.SaveDialogOptions): Promise<string | undefined> {
+    const window = this.window();
+    const { filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+    return filePath || undefined;
+  }
+
   private busy(id: string) {
     if (['launching', 'running'].includes(this.running.get(id)?.session.phase ?? '')) throw new Error('Close the game first.');
   }
@@ -377,7 +402,16 @@ export class Service {
     }
   }
 
-  readonly api: Api = {
+  /** A path the caller named, when it is one to take as it is. */
+  private named(caller: Caller, path: unknown): string | undefined {
+    if (!caller.names || path === undefined || path === null) return undefined;
+    // Seen from here, a relative path would start in the launcher's folder, not in the program's.
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(`${String(path)} isn't a full path.`);
+    return path;
+  }
+
+  /** The Api as one caller gets it. Only who is asked, and whose paths are taken, differs between them. */
+  private readonly surface = (caller: Caller): Api => ({
     snapshot: async () => ({
       instances: store.listInstances(),
       settings: this.settings,
@@ -405,10 +439,7 @@ export class Service {
     }),
 
     setSettings: async (patch) => {
-      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => {
-        const usual = DEFAULTS[k as keyof Settings];
-        return k in DEFAULTS && typeof v === typeof usual && Array.isArray(v) === Array.isArray(usual);
-      }));
+      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => Object.hasOwn(DEFAULTS, k) && settingFits(k, v, DEFAULTS[k as keyof Settings])));
       this.settings = { ...this.settings, ...known };
       await this.saveConfig();
       this.settingsChanged(this.settings);
@@ -416,9 +447,9 @@ export class Service {
       this.emit('settings', this.settings);
     },
 
-    chooseGameDir: async () => {
+    chooseGameDir: async (path) => {
       if ([...this.running.values()].some((r) => r.session.phase !== 'ended')) throw new Error('Close the game first.');
-      const [dir] = await this.pick({ title: 'Choose the game folder', properties: ['openDirectory', 'createDirectory'] });
+      const dir = this.named(caller, path) ?? (await caller.pick({ title: 'Choose the game folder', properties: ['openDirectory', 'createDirectory'] }))[0];
       if (!dir) return;
       // A folder with other things in it gets its own subfolder, so nothing gets mixed up.
       const ours = await exists(join(dir, 'instances'));
@@ -467,7 +498,7 @@ export class Service {
     deleteInstance: async (id) => {
       this.busy(id);
       const { name } = store.getInstance(id);
-      const sure = await this.ask(`Delete ${name}?`, 'This removes its mods, worlds, backups and screenshots for good.', 'Delete');
+      const sure = await caller.ask(`Delete ${name}?`, 'This removes its mods, worlds, backups and screenshots for good.', 'Delete');
       if (sure) await store.deleteInstance(id);
       return sure;
     },
@@ -497,19 +528,18 @@ export class Service {
     },
 
     importPack: async (path) => {
-      const [picked] = path ? [path] : await this.pick({
+      // The window's own path is of a file that was dropped on it, or opened with the launcher.
+      const picked = this.named(caller, path) ?? (path || (await caller.pick({
         title: 'Import a modpack', properties: ['openFile'], filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }],
-      });
+      }))[0]);
       return picked ? this.importFrom(picked) : null;
     },
-    exportPack: async (id) => {
+    exportPack: async (id, path) => {
       const instance = store.getInstance(id);
-      const options = {
+      const filePath = this.named(caller, path) ?? await caller.save({
         defaultPath: `${instance.name.replace(/[/\\:*?"<>|]/g, '')}.mrpack`,
         filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }],
-      };
-      const window = this.window();
-      const { filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+      });
       if (!filePath) return null;
       await exportPack(instance, filePath);
       this.exported.add(filePath);
@@ -575,18 +605,25 @@ export class Service {
     },
     removeContent: async (id, kind, file) => {
       this.busy(id);
-      const sure = await this.ask(`Remove ${file}?`, `It is deleted from ${store.getInstance(id).name}.`, 'Remove');
+      const sure = await caller.ask(`Remove ${file}?`, `It is deleted from ${store.getInstance(id).name}.`, 'Remove');
       if (sure) await content.removeContent(id, this.kind(kind), file);
       return sure;
     },
-    addLocalContent: async (id, kind) => {
+    addLocalContent: async (id, kind, paths) => {
       const folder = join(store.gameDir(store.getInstance(id).id), content.FOLDERS[this.kind(kind)]);
       const extension = kind === 'mod' ? 'jar' : 'zip';
-      const picked = await this.pick({ title: 'Add files', properties: ['openFile', 'multiSelections'], filters: [{ name: extension, extensions: [extension] }] });
+      const given = (Array.isArray(paths) ? paths : []).flatMap((path) => this.named(caller, path) ?? []);
+      // The file dialog only offers these. A file of another kind would be copied and then never show up.
+      const wrong = given.find((path) => !path.toLowerCase().endsWith(`.${extension}`));
+      if (wrong) throw new Error(`${wrong} isn't a .${extension} file.`);
+      const picked = given.length
+        ? given
+        : await caller.pick({ title: 'Add files', properties: ['openFile', 'multiSelections'], filters: [{ name: extension, extensions: [extension] }] });
       return content.copyIn(picked, folder);
     },
 
     search: modrinth.search,
+    project: modrinth.project,
     installProject: async (project, instanceId) => {
       if (project.type === 'modpack') return this.installPack(project);
       if (!instanceId) throw new Error('Pick an instance to install to.');
@@ -606,8 +643,8 @@ export class Service {
       if (!(await exists(path))) throw new Error('That Java runtime is gone.');
       shell.showItemInFolder(path);
     },
-    addRuntime: async () => {
-      const [picked] = await this.pick({ title: 'Choose a Java folder', properties: ['openDirectory', 'openFile', 'treatPackageAsDirectory'] });
+    addRuntime: async (path) => {
+      const picked = this.named(caller, path) ?? (await caller.pick({ title: 'Choose a Java folder', properties: ['openDirectory', 'openFile', 'treatPackageAsDirectory'] }))[0];
       return picked ? java.addCustomRuntime(picked) : null;
     },
     removeRuntime: java.removeRuntime,
@@ -626,7 +663,18 @@ export class Service {
       if (protocol !== 'https:' || !EXTERNAL.some((h) => hostname === h || hostname.endsWith(`.${h}`))) throw new Error('That link is not allowed.');
       await shell.openExternal(url);
     },
-  };
+  });
+
+  /** For the window, which asks the person. */
+  readonly api: Api = this.surface({
+    names: false,
+    ask: (text, detail, button) => this.ask(text, detail, button),
+    pick: (options) => this.pick(options),
+    save: (options) => this.save(options),
+  });
+
+  /** For other programs. */
+  readonly program: Api = this.surface(PROGRAM);
 
   private kind(kind: ContentKind): ContentKind {
     if (!(kind in content.FOLDERS)) throw new Error(`Unknown kind of content: ${kind}`);

@@ -103,14 +103,56 @@ Without an account Minecraft runs in its own demo mode. To sign in, the launcher
 
 With `dev:remote`, `.env` belongs in the devcontainer. The ID is built into the app and isn't a secret. Sign-in tokens are encrypted with the system keychain.
 
+## From the command line
+
+`xlmc` drives the launcher that is running on this computer. It is there for scripts, AI agents and other tools as much as for people, so every command can print its result as JSON.
+
+It needs Node 24 or newer and is built from this repository. The installed app doesn't come with it yet. `npm run build` builds it too:
+
+```bash
+npm run build:cli
+```
+
+Then, with the launcher open:
+
+```bash
+node out/cli/xlmc.js --dev status
+```
+
+`--dev` talks to a development build, which keeps its own data. Leave it out for the installed app.
+
+| Command | What it does |
+| --- | --- |
+| `xlmc instance list` | Lists the instances |
+| `xlmc instance create "Petal Creek" --mc latest --loader fabric` | Makes an instance |
+| `xlmc content install "Petal Creek" sodium lithium` | Installs mods from Modrinth, each with what it needs |
+| `xlmc launch "Petal Creek" --wait` | Starts the game and stays until it has closed |
+| `xlmc logs "Petal Creek" --follow` | Prints the game's log as it is written |
+| `xlmc pack install <project>` | Makes an instance from a modpack on Modrinth |
+| `xlmc call <method> [argument]...` | Calls any method of the launcher |
+| `xlmc watch session job` | Prints events as they happen, one JSON value on each line |
+
+`xlmc --help` lists every command, and `xlmc <command> --help` its options. An instance is named by its id, or by its name when no other has the same one.
+
+- `--json` prints the result as JSON. What is going on in the meantime, and what went wrong, goes to the error output, so the two never mix.
+- Nothing is deleted without `--yes`.
+- It ends with 0 when it worked, 1 when it didn't, 2 when the command was put wrongly, and 3 when the launcher isn't running.
+
+### Other programs
+
+`xlmc` is only one client. The launcher listens on a local socket (a named pipe on Windows) and writes `control.json` into its data folder for as long as it runs. That file holds the path of the socket and a token that changes at every start, and only you can read it. The messages are JSON-RPC 2.0, one to a line: say `hello` with the token, then call any method of `Api` in `src/shared/types.ts` by its name. `src/shared/control.ts` describes all of it.
+
+A program is never asked anything. Where the window would show a file dialog, it gives the full path. What the window would ask about first, such as deleting an instance, just happens. The window is the other way round: it always gets the dialog, so it can only reach what you picked.
+
 ## Where things are
 
 ```
 src/main/core/   Launcher logic without Electron: versions, downloads, Java, loaders, sign-in, mods
-src/main/        Window, menus, tray and the service the interface talks to
+src/main/        Window, menus, tray, the service the interface talks to and the socket other programs talk to
 src/preload/     The bridge between the two
 src/renderer/    The interface
-src/shared/      Types both sides use
+src/cli/         xlmc, which runs in Node without Electron
+src/shared/      Types every part uses, and the messages on the socket
 scripts/         The devcontainer server and its native client
 ```
 
