@@ -128,7 +128,7 @@ function buildMenu() {
       {
         label: 'File',
         submenu: [
-          go('New Instance', 'new-instance', 'CmdOrCtrl+N'),
+          go('New', 'new', 'CmdOrCtrl+N'), go('New Instance', 'new-instance'), go('New Server', 'new-server'),
           { type: 'separator' },
           ...(mac ? [{ role: 'close' } as const] : [settings, { type: 'separator' } as const, { role: 'quit' } as const]),
         ],

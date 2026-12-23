@@ -477,8 +477,9 @@ export interface Events {
 /** What a copy of an instance is called. A long name is cut, so the copy never ends up with the same one. */
 export const copyName = (name: string) => `${name.slice(0, 55).trimEnd()} copy`;
 
+/** What the menus can ask for. New is an instance or a server, whichever the open tab is about. */
 export type Command =
-  | 'library' | 'grid' | 'world' | 'discover' | 'servers' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
+  | 'library' | 'grid' | 'world' | 'discover' | 'servers' | 'settings' | 'previous-tab' | 'next-tab' | 'new' | 'new-instance' | 'new-server' | 'palette' | 'play' | 'stop' | 'about';
 
 export interface Api {
   snapshot(): Promise<Snapshot>;

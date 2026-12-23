@@ -19,6 +19,8 @@ export type Route =
 /** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
 export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['servers', 'Servers']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page === 'new-server' ? 'servers' : page);
+/** The form for what the open tab is about, which ⌘N or Ctrl N opens. */
+export const newPage = (route: Route) => (tabOf(route) === 'servers' ? 'new-server' : 'new');
 /** The pages with a form, which close to where they were opened from. */
 const isForm = ({ page }: Route) => page === 'new' || page === 'new-server';
 
@@ -206,7 +208,9 @@ function command(name: Command) {
     case 'settings': return go({ page: 'settings' });
     case 'previous-tab': return stepTab(-1);
     case 'next-tab': return stepTab(1);
+    case 'new': return go({ page: newPage(get().route) });
     case 'new-instance': return go({ page: 'new' });
+    case 'new-server': return go({ page: 'new-server' });
     case 'palette': return openPalette(!get().palette);
     case 'play': return current() ? play(current()) : undefined;
     case 'stop': return current() ? stop(current()) : undefined;
