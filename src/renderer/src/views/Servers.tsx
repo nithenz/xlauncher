@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { Server, ServerOptions, ServerSession } from '@shared/types';
 import { DEFAULT_PORT, DIFFICULTIES, GAME_MODES, LOADER_NAMES, SCENES } from '@shared/types';
 import { xl } from '../api';
-import { dayInline, titleSize, versionLine } from '../format';
+import { bytes, day, dayInline, dayTime, titleSize, versionLine } from '../format';
 import { attempt, go, leaveField, phaseOf, play, serverPhase, showServer, toast, useStore, type ServerTab } from '../store';
-import { Chunk, Memory, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, Switch, useEscape, worldColor } from '../ui';
+import { Chunk, Memory, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, Switch, useAdvanced, useEscape, useLoad, worldColor } from '../ui';
 import { Groups, ListHeading, useArranged, useArrows, useInView } from './Arrange';
-import { Field, LOOKS } from './Instance';
+import { FactGroups, Field, LOOKS } from './Instance';
 import { LogView } from './LogView';
+import { WorldFacts } from './WorldFacts';
 
-const TABS: ServerTab[] = ['Console', 'Options'];
+const TABS: ServerTab[] = ['Details', 'World', 'Console', 'Options'];
 const address = (host: string, port: number) => (port === DEFAULT_PORT ? host : `${host}:${port}`);
 const capital = (word: string) => `${word[0]!.toUpperCase()}${word.slice(1)}`;
 
@@ -74,6 +75,7 @@ function Row({ server, on }: { server: Server; on: boolean }) {
 function Detail({ server, tab }: { server: Server; tab: ServerTab }) {
   const { id } = server;
   const session = useStore((s) => s.serverSessions[id]);
+  const advanced = useAdvanced();
   return (
     <div className="column in-world" style={worldColor(server.scene)}>
       {/* A click with the mouse leaves no focus behind here either, or the list wouldn't get the arrow keys. */}
@@ -85,6 +87,7 @@ function Detail({ server, tab }: { server: Server; tab: ServerTab }) {
             Minecraft {server.mc}{server.loader === 'vanilla' ? '' : ` with ${LOADER_NAMES[server.loader]}`}.{' '}
             {server.lastStarted ? `Last started ${dayInline(server.lastStarted)}.` : 'Not started yet.'}
           </p>
+          {advanced && <p className="ident mono selectable">{id}</p>}
         </div>
         <Power id={id} session={session} />
       </div>
@@ -93,8 +96,60 @@ function Detail({ server, tab }: { server: Server; tab: ServerTab }) {
       <div className="tabs" role="group" aria-label="Server sections" onClick={(e) => e.detail && leaveField()}>
         {TABS.map((t) => <button key={t} type="button" aria-pressed={t === tab} onClick={() => go({ page: 'servers', id, tab: t })}>{t}</button>)}
       </div>
-      {tab === 'Console' ? <Console id={id} session={session} /> : <Options server={server} off={serverPhase(session) === 'ended'} />}
+      {tab === 'Details' && <Details server={server} session={session} />}
+      {tab === 'World' && <World server={server} session={session} />}
+      {tab === 'Console' && <Console id={id} session={session} />}
+      {tab === 'Options' && <Options server={server} off={serverPhase(session) === 'ended'} />}
     </div>
+  );
+}
+
+function Details({ server, session }: { server: Server; session?: ServerSession }) {
+  const { id } = server;
+  const phase = serverPhase(session);
+  // Starting it for the first time makes its world, and Forge installs into its folder.
+  const [size] = useLoad(() => xl.serverSize(id), [id, phase]);
+  const [options] = useLoad(() => xl.serverOptions(id), [id, phase]);
+  return (
+    <FactGroups groups={[
+      ['Setup', [
+        ['ID', id],
+        ['Minecraft', server.mc],
+        ['Loader', [LOADER_NAMES[server.loader], server.loaderVersion].filter(Boolean).join(' ')],
+        ['Runtime', server.javaMajor ? `Java ${server.javaMajor}` : 'Java'],
+        ['Memory', `${server.ram} GB`],
+        ['Port', options?.port.toString()],
+      ]],
+      ['Activity', [
+        ['Last started', server.lastStarted ? dayTime(server.lastStarted) : 'Not yet'],
+        ['Created', day(server.created)],
+        ['Size', size === undefined ? 'Measuring' : bytes(size)],
+      ]],
+    ]} />
+  );
+}
+
+/** The same facts as for a world of an instance. A server has only one. */
+function World({ server, session }: { server: Server; session?: ServerSession }) {
+  const phase = serverPhase(session);
+  const off = phase === 'ended';
+  // A server saves every few minutes, and nothing says when.
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const timer = setInterval(() => setMinute((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, [phase]);
+  return (
+    <main className="grow scroll">
+      <div className="options info world-tab">
+        {!off && <p>While the server is on, this is how its world was at the last save.</p>}
+        <WorldFacts
+          of={{ server: server.id }} round={`${phase} ${minute}`}
+          none={<p>{off ? 'No world yet. The server makes it when it starts for the first time.' : "This world is new and hasn't been saved yet. The server does that every few minutes, and when it stops."}</p>}
+        />
+      </div>
+    </main>
   );
 }
 

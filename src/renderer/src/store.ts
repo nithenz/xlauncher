@@ -4,7 +4,7 @@ import type { Command, ContentKind, Instance, Job, LogLine, Server, ServerSessio
 import { message, xl } from './api';
 
 export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Libraries' | 'Paths';
-export type ServerTab = 'Console' | 'Options';
+export type ServerTab = 'Details' | 'World' | 'Console' | 'Options';
 export type Route =
   | { page: 'library' }
   | { page: 'instance'; id: string; tab: Tab }

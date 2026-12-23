@@ -5,7 +5,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { app, clipboard, dialog, powerSaveBlocker, shell, type BrowserWindow } from 'electron';
 import type {
-  Api, ContentKind, Events, Instance, Job, LogLine, Project, ServerPack, ServerSession, Session, Settings, VersionInfo,
+  Api, ContentKind, Events, Instance, Job, LogLine, Project, ServerPack, ServerSession, Session, Settings, VersionInfo, WorldOf,
 } from '@shared/types';
 import { LOADERS } from '@shared/types';
 import { fromAccent } from './core/accents';
@@ -28,7 +28,7 @@ import { paths, setRoot } from './core/paths';
 import { readServerPack } from './core/server-files';
 import { ServerRunner } from './core/server-run';
 import * as servers from './core/servers';
-import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
+import { instanceWorld, playerNames, worldChunks, worldDetails, worldSize, type SavedWorld } from './core/worlds';
 import { openZip } from './core/zip';
 import { drawFace } from './face';
 import { BUILD_FILE, fingerprint } from './fingerprint';
@@ -588,14 +588,17 @@ export class Service {
       return { ...list, quickPlay };
     },
     backupWorld: (id, world) => store.backupWorld(store.getInstance(id).id, world),
-    worldDetails: (id, world) => worldDetails(store.getInstance(id).id, world),
-    worldSize: (id, world) => worldSize(store.getInstance(id).id, world),
-    worldChunks: (id, world) => worldChunks(store.getInstance(id).id, world),
-    showWorld: async (id, world) => {
-      const problem = await shell.openPath(worldFolder(store.getInstance(id).id, world));
+    worldDetails: async (of) => {
+      if (!('server' in of)) return worldDetails(await this.world(of));
+      return servers.serverWorldDetails(of.server, this.runner.isActive(of.server));
+    },
+    worldSize: async (of) => worldSize(await this.world(of)),
+    worldChunks: async (of) => worldChunks(await this.world(of)),
+    showWorld: async (of) => {
+      const problem = await shell.openPath((await this.world(of)).folder);
       if (problem) throw new Error(problem);
     },
-    playerNames: (id, world, ids) => playerNames(store.getInstance(id).id, world, ids),
+    playerNames: async (of, ids) => playerNames(await this.world(of), ids),
     screenshots: (id) => store.listScreenshots(store.getInstance(id).id),
     openScreenshot: async (id, file) => {
       const problem = await shell.openPath(join(store.gameDir(store.getInstance(id).id), 'screenshots', plainName(file)));
@@ -636,6 +639,7 @@ export class Service {
       this.logs.delete(id);
       return true;
     },
+    serverSize: (id) => folderSize(servers.serverDir(servers.getServer(id).id)),
     serverOptions: servers.serverOptions,
     setServerOptions: async (id, patch) => {
       this.serverOff(id);
@@ -726,6 +730,10 @@ export class Service {
       await shell.openExternal(url);
     },
   };
+
+  private async world(of: WorldOf): Promise<SavedWorld> {
+    return 'server' in of ? servers.serverWorld(of.server) : instanceWorld(store.getInstance(of.instance).id, of.world);
+  }
 
   /** What was logged since the launcher started, or else the log file from the last time. */
   private async readLog(id: string, dir: string): Promise<LogLine[]> {

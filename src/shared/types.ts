@@ -142,6 +142,9 @@ export interface WorldList {
   quickPlay: boolean;
 }
 
+/** Which world is meant: one of an instance, or the one that a server has. */
+export type WorldOf = { instance: string; world: string } | { server: string };
+
 export interface WorldSpot {
   x: number;
   y: number;
@@ -274,6 +277,8 @@ export interface Server {
   lastStarted?: number;
   /** When it was last picked in the window, started or not. */
   lastOpened?: number;
+  /** The Java it was last started with. */
+  javaMajor?: number;
 }
 
 /** The loaders a server can have so far. */
@@ -527,13 +532,14 @@ export interface Api {
 
   worlds(id: string): Promise<WorldList>;
   backupWorld(id: string, world: string): Promise<string>;
-  worldDetails(id: string, world: string): Promise<WorldDetails>;
-  worldSize(id: string, world: string): Promise<number>;
+  /** Resolves to null for a server that has no world yet, or hasn't saved it. */
+  worldDetails(of: WorldOf): Promise<WorldDetails | null>;
+  worldSize(of: WorldOf): Promise<number>;
   /** The chunks saved in each dimension, the most first. Counts the half-made ones at the edges too. */
-  worldChunks(id: string, world: string): Promise<DimensionChunks[]>;
-  showWorld(id: string, world: string): Promise<void>;
+  worldChunks(of: WorldOf): Promise<DimensionChunks[]>;
+  showWorld(of: WorldOf): Promise<void>;
   /** Finds the names that belong to the UUIDs of players in a world. The ones nobody knows are left out. */
-  playerNames(id: string, world: string, ids: string[]): Promise<Record<string, string>>;
+  playerNames(of: WorldOf, ids: string[]): Promise<Record<string, string>>;
   screenshots(id: string): Promise<Screenshot[]>;
   openScreenshot(id: string, file: string): Promise<void>;
 
@@ -545,6 +551,8 @@ export interface Api {
   markServerOpened(id: string): Promise<void>;
   /** Asks first. Resolves to whether the server was deleted. */
   deleteServer(id: string): Promise<boolean>;
+  /** Bytes, with its world and mods. */
+  serverSize(id: string): Promise<number>;
   serverOptions(id: string): Promise<ServerOptions>;
   /** Only while the server is off, as it reads them when it starts. */
   setServerOptions(id: string, patch: Partial<ServerOptions>): Promise<ServerOptions>;
@@ -592,7 +600,7 @@ export const API_METHODS: (keyof Api)[] = [
   'instancePaths', 'showInstancePath', 'libraries', 'showLibrary',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
-  'pickServerPack', 'createServer', 'updateServer', 'markServerOpened', 'deleteServer', 'serverOptions', 'setServerOptions',
+  'pickServerPack', 'createServer', 'updateServer', 'markServerOpened', 'deleteServer', 'serverSize', 'serverOptions', 'setServerOptions',
   'startServer', 'stopServer', 'killServer', 'serverCommand', 'serverLog', 'openServerFolder',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',

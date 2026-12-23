@@ -124,7 +124,7 @@ export class ServerRunner {
         throw new Error(`Another program already uses port ${port}. That can be a server that is still running. Close it, or change the port in Options.`);
       }
       signal.throwIfAborted();
-      await patchServer(id, { loaderVersion: prepared.loaderVersion, lastStarted: Date.now() });
+      await patchServer(id, { loaderVersion: prepared.loaderVersion, javaMajor: prepared.javaMajor, lastStarted: Date.now() });
       this.note(run, `Java ${prepared.javaMajor}, ${server.ram} GB`);
       await this.spawn(run, prepared.java, prepared.args, dir, ended);
     } catch (error) {

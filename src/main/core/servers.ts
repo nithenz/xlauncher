@@ -2,13 +2,14 @@ import { constants } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sortItems } from '@shared/sort';
-import type { NewServer, Server, ServerOptions, ServerPatch } from '@shared/types';
+import type { NewServer, Server, ServerOptions, ServerPatch, WorldDetails } from '@shared/types';
 import { DEFAULT_PORT, SCENES, SERVER_LOADERS } from '@shared/types';
-import { exists, plainName, readJson, writeFileSafe, writeJson } from './files';
+import { exists, joinInside, plainName, readJson, writeFileSafe, writeJson } from './files';
 import { gameDir, getInstance, newId } from './instances';
 import { fullLoaderVersion } from './loaders';
 import { paths } from './paths';
-import { readOptions, unpackServerPack, writeOptions, writeProperties } from './server-files';
+import { readOptions, readProperties, unpackServerPack, writeOptions, writeProperties } from './server-files';
+import { worldDetails, type SavedWorld } from './worlds';
 import { openZip } from './zip';
 
 let all = new Map<string, Server>();
@@ -80,6 +81,26 @@ export async function setServerOptions(id: string, patch: Partial<ServerOptions>
   const text = writeOptions(await properties(getServer(id).id), patch);
   await writeFileSafe(propertiesFile(id), text);
   return readOptions(text);
+}
+
+/** The one world a server has. Its folder is only there after the first start. */
+export async function serverWorld(id: string): Promise<SavedWorld> {
+  const home = serverDir(getServer(id).id);
+  const name = readProperties(await properties(id)).get('level-name') || 'world';
+  try {
+    return { folder: joinInside(home, name), home };
+  } catch {
+    throw new Error('This server keeps its world outside its own folder, so its details can\'t be shown.');
+  }
+}
+
+/** Null while there is nothing to read: before the first start, and in a new world that a running server hasn't saved yet. */
+export async function serverWorldDetails(id: string, on: boolean): Promise<WorldDetails | null> {
+  const world = await serverWorld(id);
+  if (!(await exists(on ? join(world.folder, 'level.dat') : world.folder))) return null;
+  const details = await worldDetails(world);
+  // Before 1.8 a world didn't have a difficulty of its own.
+  return { ...details, difficulty: details.difficulty ?? (await serverOptions(id)).difficulty };
 }
 
 /** The first port from the usual one on that no other server here has. */

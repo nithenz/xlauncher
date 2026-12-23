@@ -446,7 +446,11 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .info h2 { margin-bottom: 12px; font-size: 15px; }
 .info .facts { max-width: none; grid-template-columns: 124px minmax(0, 1fr); overflow-wrap: anywhere; }
 .info .path > .mono { font-size: inherit; }
-.info .path > button { margin-block: -7px; }
+.info :is(.path, .between) > button { margin-block: -7px; }
+.world-tab { align-items: start; }
+.world-tab > :is(p, :last-child) { grid-column: 1 / -1; }
+.world-tab > p { color: var(--mid); }
+.world-tab > p.warn { color: var(--amber); }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack > label, .stack > .label { font-size: 15px; font-weight: 500; }
 .between { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
