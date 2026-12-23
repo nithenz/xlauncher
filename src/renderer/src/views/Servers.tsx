@@ -5,6 +5,7 @@ import { xl } from '../api';
 import { dayInline, titleSize, versionLine } from '../format';
 import { attempt, go, phaseOf, play, serverPhase, showServer, toast, useStore, type ServerTab } from '../store';
 import { Chunk, Memory, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, Switch, useEscape, worldColor } from '../ui';
+import { Groups, ListHeading, useArranged } from './Arrange';
 import { Field, LOOKS } from './Instance';
 import { LogView } from './LogView';
 
@@ -15,16 +16,24 @@ const capital = (word: string) => `${word[0]!.toUpperCase()}${word.slice(1)}`;
 export function ServersPage({ id, tab = 'Console' }: { id?: string; tab?: ServerTab }) {
   const servers = useStore((s) => s.servers);
   const server = servers.find((s) => s.id === id) ?? servers[0];
+  const { groups, sort, group } = useArranged('servers', servers);
+  const list = useRef<HTMLDivElement>(null);
   useEscape(() => go({ page: 'library' }));
+  // Starting it or another order can move it out of view.
+  useEffect(() => {
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [sort, group, server?.lastStarted, server?.lastOpened]);
   if (!server) return <Empty />;
   return (
     <div className="page">
       <aside className="instances" aria-label="Servers">
         <header>
-          <h2>Servers <span className="count mono dim">{servers.length}</span></h2>
+          <ListHeading list="servers" />
           <button type="button" className="quiet small" onClick={() => go({ page: 'new-server' })}>New<PlusIcon /></button>
         </header>
-        <div className="grow scroll">{servers.map((s) => <Row key={s.id} server={s} on={s === server} />)}</div>
+        <div className="grow scroll" ref={list}>
+          <Groups groups={groups}>{(some) => some.map((s) => <Row key={s.id} server={s} on={s === server} />)}</Groups>
+        </div>
       </aside>
       <Detail key={server.id} server={server} tab={tab} />
     </div>

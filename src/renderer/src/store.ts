@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { sortInstances } from '@shared/sort';
+import { sortItems } from '@shared/sort';
 import type { Command, ContentKind, Instance, Job, LogLine, Server, ServerSession, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
 
@@ -142,7 +142,7 @@ export function showGrid() {
 export const selectedInstance = (s: State): Instance | undefined => s.instances.find((i) => i.id === s.selected);
 
 /** The instance to play when none is named: the selected one, or else the last played one, which the overview offers. */
-export const nextInstance = (s: State): Instance | undefined => selectedInstance(s) ?? sortInstances(s.instances, 'played')[0];
+export const nextInstance = (s: State): Instance | undefined => selectedInstance(s) ?? sortItems(s.instances, 'played')[0];
 
 export const installing = (jobs: Record<string, Job>, instanceId: string) =>
   Object.values(jobs).find((j) => j.instanceId === instanceId && (j.state === 'running' || j.state === 'paused'));
@@ -160,7 +160,16 @@ export function play(id: string, target?: { world?: string; server?: string }) {
 export const stop = (id: string) => void attempt(xl.stop(id));
 
 export const serverPhase = (session: ServerSession | undefined) => session?.phase ?? 'ended';
-export const showServer = (id: string, tab?: ServerTab) => go({ page: 'servers', id, tab });
+/** Shows a server and remembers that it was opened, unless it already was and this only goes to another tab. */
+export function showServer(id: string, tab?: ServerTab) {
+  const { route } = get();
+  go({ page: 'servers', id, tab });
+  if (route.page === 'servers' && route.id === id) return;
+  const lastOpened = Date.now();
+  set((s) => ({ servers: s.servers.map((x) => (x.id === id ? { ...x, lastOpened } : x)) }));
+  // As with instances, failing to save it is nothing to bother anyone with.
+  xl.markServerOpened(id).catch(() => {});
+}
 
 /** Copies an instance and opens the copy. */
 export async function fork(id: string, worlds: boolean) {

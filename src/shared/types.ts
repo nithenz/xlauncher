@@ -79,6 +79,9 @@ export interface Settings {
   sort: 'played' | 'created' | 'opened' | 'version';
   /** What the library divides the instances by. */
   group: 'played' | 'loader' | 'version' | 'none';
+  /** The same two for the list of servers, where played stands for started. */
+  serverSort: Settings['sort'];
+  serverGroup: Settings['group'];
   /** The Minecraft versions that are also at the top of the list of versions. */
   starredVersions: string[];
   /** Whether the narrow bar along the bottom of the window is shown. */
@@ -269,6 +272,8 @@ export interface Server {
   ram: number;
   created: number;
   lastStarted?: number;
+  /** When it was last picked in the window, started or not. */
+  lastOpened?: number;
 }
 
 /** The loaders a server can have so far. */
@@ -536,6 +541,8 @@ export interface Api {
   pickServerPack(): Promise<ServerPack | null>;
   createServer(input: NewServer): Promise<Server>;
   updateServer(id: string, patch: ServerPatch): Promise<void>;
+  /** Remembers that the server was opened just now. */
+  markServerOpened(id: string): Promise<void>;
   /** Asks first. Resolves to whether the server was deleted. */
   deleteServer(id: string): Promise<boolean>;
   serverOptions(id: string): Promise<ServerOptions>;
@@ -585,7 +592,7 @@ export const API_METHODS: (keyof Api)[] = [
   'instancePaths', 'showInstancePath', 'libraries', 'showLibrary',
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
-  'pickServerPack', 'createServer', 'updateServer', 'deleteServer', 'serverOptions', 'setServerOptions',
+  'pickServerPack', 'createServer', 'updateServer', 'markServerOpened', 'deleteServer', 'serverOptions', 'setServerOptions',
   'startServer', 'stopServer', 'killServer', 'serverCommand', 'serverLog', 'openServerFolder',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'installProject', 'installedProjects',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupInstances, pinnedFirst, sortInstances } from '../src/shared/sort';
-import type { Instance } from '../src/shared/types';
+import { groupItems, pinnedFirst, sortItems } from '../src/shared/sort';
+import type { Instance, Server } from '../src/shared/types';
 
 const instance = (id: string, times: Pick<Instance, 'created' | 'lastPlayed' | 'lastOpened'>) => ({ id, ...times }) as Instance;
 const instances = [
@@ -9,7 +9,7 @@ const instances = [
   instance('played before opening counted', { created: 4, lastPlayed: 6 }),
   instance('just made', { created: 8 }),
 ];
-const order = (by: Parameters<typeof sortInstances>[1]) => sortInstances(instances, by).map((i) => i.id);
+const order = (by: Parameters<typeof sortItems>[1]) => sortItems(instances, by).map((i) => i.id);
 
 describe('sorting instances', () => {
   it('puts the last played first, with one that was never played where it was created', () => {
@@ -26,7 +26,7 @@ describe('sorting instances', () => {
 
   it('puts the newest game version first, and the last played first among the same version', () => {
     const versions = ['1.21.1', '1.9', '1.21.1', '26.1'];
-    expect(sortInstances(instances.map((i, n) => ({ ...i, mc: versions[n]! })), 'version').map((i) => i.id))
+    expect(sortItems(instances.map((i, n) => ({ ...i, mc: versions[n]! })), 'version').map((i) => i.id))
       .toEqual(['just made', 'old favorite', 'played before opening counted', 'looked at']);
   });
 
@@ -40,15 +40,15 @@ describe('sorting instances', () => {
 describe('pinned instances', () => {
   it('go first, and keep the picked order among themselves and the others', () => {
     const pinned = instances.map((i) => ({ ...i, pinned: i.id === 'looked at' || i.id === 'just made' }));
-    expect(pinnedFirst(sortInstances(pinned, 'played')).map((i) => i.id))
+    expect(pinnedFirst(sortItems(pinned, 'played')).map((i) => i.id))
       .toEqual(['just made', 'looked at', 'old favorite', 'played before opening counted']);
   });
 });
 
 describe('grouping instances', () => {
   /** The groups as "title: ids". */
-  const groups = (list: Partial<Instance>[], by: Parameters<typeof groupInstances>[1], now = 0) =>
-    groupInstances(list as Instance[], by, now).map((g) => `${g.title}: ${g.instances.map((i) => i.id).join(', ')}`);
+  const groups = (list: Partial<Instance>[], by: Parameters<typeof groupItems>[1], now = 0) =>
+    groupItems(list as Instance[], by, now, 'Not played').map((g) => `${g.title}: ${g.items.map((i) => i.id).join(', ')}`);
   const at = (date: string) => +new Date(`${date}T12:00`);
   const playedOn = (...dates: string[]) => dates.map((id) => ({ id, created: 0, lastPlayed: at(id) }));
 
@@ -92,5 +92,31 @@ describe('grouping instances', () => {
 
   it('gives one group without a title when they are not grouped, with the pinned ones first', () => {
     expect(groups([{ id: 'a' }, { id: 'b', pinned: true }], 'none')).toEqual(['undefined: b, a']);
+  });
+});
+
+describe('servers', () => {
+  const at = (date: string) => +new Date(`${date}T12:00`);
+  const servers = [
+    { id: 'new', name: 'New', mc: '1.7.10', loader: 'forge', created: at('2026-12-21') },
+    { id: 'old', name: 'Old', mc: '26.4.1', loader: 'vanilla', created: at('2026-01-01'), lastStarted: at('2026-12-22') },
+    { id: 'idle', name: 'Idle', mc: '1.7.10', loader: 'forge', created: at('2026-01-02'), lastStarted: at('2026-11-30'), lastOpened: at('2026-12-23') },
+  ] as Server[];
+  const order = (by: Parameters<typeof sortItems>[1]) => sortItems(servers, by).map((s) => s.id);
+
+  it('are sorted by when they were started, where instances go by when they were played', () => {
+    expect(order('played')).toEqual(['old', 'new', 'idle']);
+    expect(order('created')).toEqual(['new', 'idle', 'old']);
+    expect(order('opened')).toEqual(['idle', 'old', 'new']);
+    expect(order('version')).toEqual(['old', 'new', 'idle']);
+  });
+
+  it('are grouped the same way, with their own title for the ones that were never started', () => {
+    const groups = (by: Parameters<typeof groupItems>[1]) =>
+      groupItems(servers, by, at('2026-12-22'), 'Not started').map((g) => `${g.title}: ${g.items.map((s) => s.id).join(', ')}`);
+    expect(groups('played')).toEqual(['Today: old', 'Last month: idle', 'Not started: new']);
+    expect(groups('loader')).toEqual(['Vanilla: old', 'Forge: new, idle']);
+    expect(groups('version')).toEqual(['26.4.1: old', '1.7.10: new, idle']);
+    expect(groups('none')).toEqual(['undefined: new, old, idle']);
   });
 });

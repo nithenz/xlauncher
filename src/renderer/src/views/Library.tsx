@@ -1,18 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { groupInstances, sortInstances, type InstanceGroup } from '@shared/sort';
-import type { Instance, Session, Settings, World as SavedWorld, WorldList } from '@shared/types';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
+import { sortItems } from '@shared/sort';
+import type { Instance, Session, World as SavedWorld, WorldList } from '@shared/types';
 import { LIBRARY_THEMES, LOADER_NAMES } from '@shared/types';
 import { xl } from '../api';
-import type { Choice } from '../filter';
 import { clock, dayTime, javaLabel, played, titleSize, versionLine, wordSize } from '../format';
-import { Select } from '../select';
 import {
   deselect, dismissSession, go, installing, isBusy, nextInstance, openInstance, phaseOf, play, saveSettings, selectedInstance, stop, useStore, type Tab,
 } from '../store';
 import { knownTheme, LIBRARY_LOOKS, lightDark, lookOf } from '../themes';
 import {
-  ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, SortIcon, useEscape, useMac, worldColor,
+  ArrowIcon, Chunk, GridIcon, ListIcon, PinButton, PinIcon, PlayButton, PlayIcon, PlusIcon, Segmented, useEscape, useMac, worldColor,
 } from '../ui';
+import { Groups, ListHeading, useArranged } from './Arrange';
 
 const ViewSwitch = () => {
   const view = useStore((s) => s.settings.view);
@@ -23,42 +22,6 @@ const ViewSwitch = () => {
     />
   );
 };
-
-type Arrangement = `sort:${Settings['sort']}` | `group:${Settings['group']}`;
-const ARRANGEMENTS: Choice<Arrangement>[] = [
-  { value: 'sort:played', label: 'Last played (default)', group: 'Sort by' },
-  { value: 'sort:created', label: 'Last created', group: 'Sort by' },
-  { value: 'sort:opened', label: 'Last opened', group: 'Sort by' },
-  { value: 'sort:version', label: 'Game version', group: 'Sort by' },
-  { value: 'group:played', label: 'Played date (default)', group: 'Group by' },
-  { value: 'group:loader', label: 'Modloader', group: 'Group by' },
-  { value: 'group:version', label: 'Game version', group: 'Group by' },
-  { value: 'group:none', label: 'No group', group: 'Group by' },
-];
-
-const midnight = () => new Date().setHours(0, 0, 0, 0);
-
-/** When today began. The launcher can stay open for days, so this changes at midnight. */
-function useToday(): number {
-  const [today, setToday] = useState(midnight);
-  useEffect(() => {
-    const timer = setInterval(() => setToday(midnight()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return today;
-}
-
-/** The instances in the picked order and groups, for the list and the grid, and all of them in the order they are shown. */
-function useArranged(): { groups: InstanceGroup[]; instances: Instance[] } {
-  const instances = useStore((s) => s.instances);
-  const sort = useStore((s) => s.settings.sort);
-  const group = useStore((s) => s.settings.group);
-  const today = useToday();
-  return useMemo(() => {
-    const groups = groupInstances(sortInstances(instances, sort), group, today);
-    return { groups, instances: groups.flatMap((g) => g.instances) };
-  }, [instances, sort, group, today]);
-}
 
 /** The buttons of the instances, in the order they are shown. */
 const itemsIn = (list: RefObject<HTMLElement | null>) => [...(list.current?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? [])];
@@ -154,34 +117,6 @@ const picks = (instance: Instance, on: boolean) => ({
   },
   onDoubleClick: () => play(useStore.getState().selected),
 });
-
-/** The heading of the list and the grid, with the button that sorts and groups both. */
-function Heading() {
-  const count = useStore((s) => s.instances.length);
-  const sort = useStore((s) => s.settings.sort);
-  const group = useStore((s) => s.settings.group);
-  return (
-    <>
-      <h2>Instances <span className="count mono dim">{count}</span></h2>
-      <Select<Arrangement>
-        label="Sort and group" icon={<SortIcon />} value={[`sort:${sort}`, `group:${group}`]} choices={ARRANGEMENTS}
-        onChange={(v) => {
-          const [setting, by] = v.split(':');
-          saveSettings({ [setting!]: by });
-        }}
-      />
-    </>
-  );
-}
-
-/** The groups under their titles. Without groups, there is only what is in them. */
-const Groups = ({ groups, children }: { groups: InstanceGroup[]; children: (instances: Instance[], last: boolean) => ReactNode }) =>
-  groups.map(({ title, instances }, n) => {
-    const content = children(instances, n === groups.length - 1);
-    return title
-      ? <div key={title} role="group" aria-label={title} className="group"><h3>{title}</h3>{content}</div>
-      : <Fragment key="">{content}</Fragment>;
-  });
 
 export function Library() {
   const view = useStore((s) => s.settings.view);
@@ -289,7 +224,7 @@ function Activity({ instance }: { instance: Instance }) {
 /** The worlds of the instances that were played last, the latest first. */
 function useLatestWorlds() {
   const instances = useStore((s) => s.instances);
-  return useMemo(() => sortInstances(instances, 'played').slice(0, 3).map((i) => i.scene), [instances]);
+  return useMemo(() => sortItems(instances, 'played').slice(0, 3).map((i) => i.scene), [instances]);
 }
 
 /** The worlds of the library's theme, or else of the instances that were played last, side by side with the first in front. */
@@ -364,7 +299,7 @@ const LOOK_IN = 6;
 /** The worlds that were played last, in any instance. */
 function RecentWorlds() {
   const instances = useStore((s) => s.instances);
-  const recent = useMemo(() => sortInstances(instances.filter((i) => i.lastPlayed), 'played').slice(0, LOOK_IN), [instances]);
+  const recent = useMemo(() => sortItems(instances.filter((i) => i.lastPlayed), 'played').slice(0, LOOK_IN), [instances]);
   const [found, setFound] = useState<{ id: string; list: WorldList }[]>();
   // Picking or changing an instance makes new objects, and that is no reason to read the saves again.
   const key = recent.map((i) => `${i.id} ${i.lastPlayed}`).join();
@@ -395,7 +330,7 @@ function RecentWorlds() {
 }
 
 function World({ instance }: { instance?: Instance }) {
-  const { groups, instances } = useArranged();
+  const { groups, items: instances } = useArranged('instances', useStore((s) => s.instances));
   const list = useRef<HTMLDivElement>(null);
   useEnter(list, instances, instance);
   useArrows(list, instances, instance);
@@ -404,7 +339,7 @@ function World({ instance }: { instance?: Instance }) {
     <div className="page">
       <aside className="instances" aria-label="Instances">
         <header>
-          <Heading />
+          <ListHeading list="instances" />
           <button type="button" className="quiet small" onClick={() => go({ page: 'new' })}>New<PlusIcon /></button>
         </header>
         <div className="grow scroll" ref={list}>
@@ -588,7 +523,7 @@ const Banner = ({ instance }: { instance?: Instance }) => (instance ? (
 ));
 
 function Grid({ instance }: { instance?: Instance }) {
-  const { groups, instances } = useArranged();
+  const { groups, items: instances } = useArranged('instances', useStore((s) => s.instances));
   const tiles = useRef<HTMLDivElement>(null);
   useEnter(tiles, instances, instance);
   useArrows(tiles, instances, instance);
@@ -596,7 +531,7 @@ function Grid({ instance }: { instance?: Instance }) {
     <main className="column">
       <Banner key={instance?.id ?? 'overview'} instance={instance} />
       <div className="bar">
-        <Heading />
+        <ListHeading list="instances" />
         <div className="views"><ViewSwitch /></div>
         <button type="button" className="btn small" onClick={() => go({ page: 'new' })}>New instance<PlusIcon /></button>
       </div>

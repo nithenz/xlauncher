@@ -51,6 +51,8 @@ const DEFAULTS: Settings = {
   libraryTheme: 'worlds',
   sort: 'played',
   group: 'played',
+  serverSort: 'played',
+  serverGroup: 'played',
   starredVersions: [],
   statusBar: false,
   ram: 4,
@@ -622,6 +624,7 @@ export class Service {
       return servers.createServer(input);
     },
     updateServer: async (id, patch) => void (await servers.patchServer(id, servers.cleanServerPatch(patch))),
+    markServerOpened: async (id) => void (await servers.patchServer(id, { lastOpened: Date.now() })),
     deleteServer: async (id) => {
       this.serverOff(id);
       const { name } = servers.getServer(id);

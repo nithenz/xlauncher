@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { Command, Settings } from '../src/shared/types';
+import type { Command, Server, Settings } from '../src/shared/types';
 
 let send: (name: 'command', payload: Command) => void = () => {};
-vi.stubGlobal('window', { xl: { on: (listener: typeof send) => void (send = listener), snapshot: async () => ({ settings: { onboarded: true } as Settings, sessions: [], serverSessions: [], jobs: [] }) } });
+const markServerOpened = vi.fn(async (_id: string) => {});
+vi.stubGlobal('window', { xl: { markServerOpened, on: (listener: typeof send) => void (send = listener), snapshot: async () => ({ settings: { onboarded: true } as Settings, sessions: [], serverSessions: [], jobs: [] }) } });
 vi.stubGlobal('document', { activeElement: null });
 vi.stubGlobal('HTMLElement', class {});
-const { go, start, useStore } = await import('../src/renderer/src/store');
+const { go, showServer, start, useStore } = await import('../src/renderer/src/store');
 
 beforeEach(() => start());
 const pageAfter = (command: Command) => {
@@ -30,4 +31,16 @@ it('makes what the menu item says, whichever tab is open', () => {
   expect(pageAfter('new-instance')).toBe('new');
   go({ page: 'library' });
   expect(pageAfter('new-server')).toBe('new-server');
+});
+
+it('remembers when a server was opened, but not each time another of its tabs is', () => {
+  useStore.setState({ servers: [{ id: 'a' }, { id: 'b' }] as Server[] });
+  go({ page: 'servers' });
+  showServer('a');
+  showServer('a', 'Options');
+  showServer('b');
+  showServer('a', 'Console');
+  expect(markServerOpened.mock.calls.flat()).toEqual(['a', 'b', 'a']);
+  expect(useStore.getState().servers.every((x) => x.lastOpened)).toBe(true);
+  expect(useStore.getState().route).toEqual({ page: 'servers', id: 'a', tab: 'Console' });
 });

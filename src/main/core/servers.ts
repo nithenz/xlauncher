@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { sortItems } from '@shared/sort';
 import type { NewServer, Server, ServerOptions, ServerPatch } from '@shared/types';
 import { DEFAULT_PORT, SCENES, SERVER_LOADERS } from '@shared/types';
 import { exists, plainName, readJson, writeFileSafe, writeJson } from './files';
@@ -33,9 +34,8 @@ export async function loadServers(): Promise<void> {
   changed();
 }
 
-/** Last started first, then newest first. */
-export const listServers = (): Server[] =>
-  [...all.values()].sort((a, b) => (b.lastStarted ?? 0) - (a.lastStarted ?? 0) || b.created - a.created);
+/** The last started first. One that never was goes where it was created. */
+export const listServers = (): Server[] => sortItems([...all.values()], 'played');
 
 export function getServer(id: string): Server {
   const server = all.get(id);
