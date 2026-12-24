@@ -360,6 +360,8 @@ export interface Job {
   /** The Modrinth project being installed, when there is one. */
   projectId?: string;
   instanceId?: string;
+  /** The Studio project being built, when it is one. */
+  studioId?: string;
   pct: number;
   state: 'running' | 'paused' | 'done' | 'failed';
   error?: string;
@@ -465,7 +467,7 @@ export const EVENTS = Object.keys(EVENT_NAMES) as (keyof Events)[];
 export const copyName = (name: string) => `${name.slice(0, 55).trimEnd()} copy`;
 
 export type Command =
-  | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
+  | 'library' | 'grid' | 'world' | 'discover' | 'studio' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
 
 /**
  * Everything the launcher can be asked to do. The window calls it, and so do other programs, through

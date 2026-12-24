@@ -161,7 +161,8 @@ function buildMenu() {
       {
         label: 'Go',
         submenu: [
-          go('Library', 'library', 'CmdOrCtrl+1'), go('Discover', 'discover', 'CmdOrCtrl+2'), go('All Instances', 'grid', 'CmdOrCtrl+G'),
+          go('Library', 'library', 'CmdOrCtrl+1'), go('Discover', 'discover', 'CmdOrCtrl+2'), go('Studio', 'studio', 'CmdOrCtrl+3'),
+          go('All Instances', 'grid', 'CmdOrCtrl+G'),
           { type: 'separator' }, go('Previous Tab', 'previous-tab', 'CmdOrCtrl+Alt+Left'), go('Next Tab', 'next-tab', 'CmdOrCtrl+Alt+Right'),
           { type: 'separator' }, go('Search…', 'palette', 'CmdOrCtrl+K'),
         ],

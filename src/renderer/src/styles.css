@@ -517,6 +517,25 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .skeleton > img, .skeleton .pack > img { opacity: .2; }
 .bone { display: block; height: 1lh; background: var(--line); clip-path: inset(calc((1lh - .7em) / 2) 0 round calc(var(--r2) / 2)); animation: pulse 1.2s ease-in-out infinite alternate; }
 
+/* Studio. A mod has the page of one world of the library, with how its last build or try went below it. */
+.outcome { display: flex; flex-direction: column; min-height: 124px; max-height: min(46vh, 400px); }
+.outcome > header { flex: none; display: flex; align-items: center; gap: 16px 28px; padding: 16px 20px; }
+.outcome > header h2 { margin-bottom: 4px; }
+/* By itself it is in the middle of the panel, as what the library shows there is. */
+.outcome > header:only-child { flex: 1; }
+.outcome > header .btn { flex: none; }
+.outcome > ul { flex: 1; min-height: 0; margin: 0; padding: 0 20px 8px; overflow: hidden auto; list-style: none; }
+.outcome li { display: flex; align-items: baseline; gap: 20px; padding: 8px 0; border-top: 1px solid var(--line2); font-size: 13px; overflow-wrap: anywhere; }
+/* Where a mistake is: the file and the line. */
+.outcome .where { flex: none; max-width: 50%; font: 12px var(--mono); color: var(--dim); }
+/* What the game said, set like its console: close together, and indented where the game indents. */
+.outcome .said { padding-top: 10px; border-top: 1px solid var(--line2); }
+.outcome .said li { display: block; padding: 0; border: 0; font: 12px/20px var(--mono); color: var(--mid); white-space: pre-wrap; tab-size: 4; }
+.outcome .said .ERROR { color: var(--red); }
+.outcome .said .WARN { color: var(--amber); }
+/* The form for a new mod takes the place of the mod's page, next to the list. */
+.instances + .page { min-width: 0; }
+
 /* Settings */
 .settings-left { flex: 0 0 44%; display: flex; flex-direction: column; gap: 36px; padding: 32px 40px 32px 32px; border-right: 1px solid var(--line); }
 .settings-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 32px; padding: 32px 32px 32px 40px; }

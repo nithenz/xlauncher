@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { LOADER_NAMES, type Instance, type StudioProblem, type StudioProject } from '@shared/types';
+import { studioCannot } from '@shared/studio';
+import type { StudioProblem, StudioProject } from '@shared/types';
 import { exists } from '../files';
 import { ensureFiles } from '../http';
 import { javaEnv } from '../java';
@@ -19,16 +20,8 @@ import { openZip, writeZip } from '../zip';
  * Older versions do need those tools, and will be built another way.
  */
 
-/** The first Minecraft that isn't obfuscated is 26.1. Versions before it were all 1.x, or snapshots named by week. */
-const FIRST_YEAR = 26;
-
-export function cannotBuild({ name, mc, loader }: Pick<Instance, 'name' | 'mc' | 'loader'>): string | undefined {
-  if (loader === 'vanilla') return `Studio makes mods for Fabric so far, and ${name} has no mod loader.`;
-  if (loader !== 'fabric') return `Studio makes mods for Fabric so far, and ${name} uses ${LOADER_NAMES[loader]}.`;
-  const year = Number(/^(\d+)\.\d/.exec(mc)?.[1]);
-  if (!(year >= FIRST_YEAR)) return `Studio makes mods for Minecraft 26.1 and newer so far, and ${name} is on ${mc}.`;
-  return undefined;
-}
+/** This is the only way of building so far, so what it can build for is all that Studio can. */
+export const cannotBuild = studioCannot;
 
 const className = (modId: string) => modId.split('_').filter(Boolean).map((part) => part[0]!.toUpperCase() + part.slice(1)).join('');
 /** Where the mod's own code goes. */

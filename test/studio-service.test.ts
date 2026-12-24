@@ -5,14 +5,17 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { Prepared } from '../src/main/core/launch';
 
 /** What a launch would have downloaded. Here it is a stand-in game, built in the test. */
-const game = vi.hoisted(() => ({ prepared: undefined as unknown, fails: '', asked: 0, thenJava: '' }));
+const game = vi.hoisted(() => ({ prepared: undefined as unknown, fails: '', asked: 0, thenJava: '', thenWaits: false }));
 vi.mock('../src/main/core/launch', async (original) => ({
   ...(await original<typeof import('../src/main/core/launch')>()),
-  prepare: vi.fn(async (_instance: unknown, _dir: unknown, options: { onProgress(p: object): void }) => {
+  prepare: vi.fn(async (_instance: unknown, _dir: unknown, options: { signal: AbortSignal; onProgress(p: object): void }) => {
     options.onProgress({ title: 'Getting ready', pct: 50, step: 'client', steps: [] });
     if (game.fails) throw new Error(game.fails);
     // A build asks first, and the launch after it asks again.
-    return ++game.asked > 1 && game.thenJava ? { ...(game.prepared as object), java: game.thenJava } : game.prepared;
+    const launch = ++game.asked > 1;
+    // Getting ready for the launch then takes until someone cancels it.
+    if (launch && game.thenWaits) await new Promise((_, fail) => options.signal.addEventListener('abort', () => fail(options.signal.reason as Error)));
+    return launch && game.thenJava ? { ...(game.prepared as object), java: game.thenJava } : game.prepared;
   }),
 }));
 
@@ -55,7 +58,7 @@ beforeEach(async () => {
   events = {};
   asks = [];
   opened = [];
-  Object.assign(game, { fails: '', asked: 0, thenJava: '' });
+  Object.assign(game, { fails: '', asked: 0, thenJava: '', thenWaits: false });
   service = new Service(around());
   await service.start();
   await bringCompiler();
@@ -126,6 +129,8 @@ describe('building', () => {
     expect((await readdir(mods)).sort()).toEqual(['notes.txt', 'ruby_mod-studio.jar']);
     expect((await service.program.studioProjects())[0]!.built).toMatchObject({ ok: true });
     expect(events.job?.map((j) => [j.title, j.state])).toEqual(expect.arrayContaining([['Building Ruby Mod', 'running'], ['Building Ruby Mod', 'done']]));
+    // The job says which project it builds, so that project's page can show how far it is.
+    expect(events.job?.every((j) => j.studioId === project.id && j.instanceId === undefined)).toBe(true);
     // What the first launch settles is kept, as a launch would keep it.
     expect((await service.program.snapshot()).instances[0]).toMatchObject({ loaderVersion: '0.18.4', javaMajor: java.major });
     expect(await service.program.content(instance.id, 'mod')).toMatchObject([{ file: 'ruby_mod-studio.jar', enabled: true }]);
@@ -219,6 +224,21 @@ describe('trying a mod in the game', () => {
     const test = await service.program.testStudioProject(project.id, { timeout: 2 });
     expect(test.outcome).toBe('timeout');
     expect(test.log.map((l) => l.text).join('\n')).toContain('- ruby_mod 0.1.0');
+  }, 60_000);
+
+  it('just ends when the launch is cancelled before the game is there', async (context) => {
+    if (!java) return context.skip();
+    const instance = await service.program.createInstance(setup);
+    const project = await service.program.createStudioProject({ name: 'Ruby Mod', instanceId: instance.id });
+    game.thenWaits = true;
+    const trying = service.program.testStudioProject(project.id);
+    // The build comes first, and takes a moment.
+    await vi.waitFor(async () => expect((await service.program.snapshot()).sessions).toMatchObject([{ phase: 'launching' }]), { timeout: 30_000 });
+    await service.program.stop(instance.id);
+    const test = await trying;
+    expect(test).toMatchObject({ build: { ok: true }, outcome: 'closed' });
+    // Nothing went wrong, so all there is to show is how far the launch had got.
+    expect(test.log.map((l) => l.text)).toEqual(['Getting ready']);
   }, 60_000);
 
   it('fails when the game could not be started at all, which says nothing about the mod', async (context) => {

@@ -160,7 +160,9 @@ A program is never asked anything. Where the window would show a file dialog, it
 
 ## Studio
 
-Studio is where mods are made. It has no window of its own yet. What is here is the part underneath, which makes a mod project, builds it and tries it in the game:
+Studio is where mods are made. So far it keeps a mod's files, builds them and tries the mod in the game. Writing the mod from a description is still to come.
+
+The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. It shows the mistakes that keep a mod from building, and what the game said when it crashed. The same from the command line:
 
 ```bash
 xlmc studio new "Ruby Mod" --instance "Petal Creek"
