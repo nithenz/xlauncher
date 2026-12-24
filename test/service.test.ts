@@ -151,6 +151,10 @@ describe('where it runs', () => {
     await service.program.openExternal('https://modrinth.com/mod/sodium');
     expect(opened).toEqual([join(data, 'game'), join(gameDir(id), 'mods'), 'https://modrinth.com/mod/sodium']);
     await expect(service.program.openExternal('https://example.com')).rejects.toThrow('not allowed');
+    // Where the key for Studio's AI comes from.
+    await service.program.openExternal('https://platform.claude.com/settings/keys');
+    expect(opened.at(-1)).toBe('https://platform.claude.com/settings/keys');
+    await expect(service.program.openExternal('https://notclaude.com')).rejects.toThrow('not allowed');
   });
 
   it('gives the window what a program gets when there is no person to ask', async () => {

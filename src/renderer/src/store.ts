@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { sortInstances } from '@shared/sort';
+import { runWith } from '@shared/studio';
 import type {
-  Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot, StudioBuild, StudioOutcome, StudioProject,
+  Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot, StudioBuild, StudioOutcome, StudioProject, StudioRun, StudioRunEvent,
 } from '@shared/types';
 import { message, xl } from './api';
 
@@ -12,7 +13,8 @@ export type Route =
   /** With an instance to install to, and what to look for. */
   | { page: 'discover'; target?: string; kind?: ContentKind }
   | { page: 'studio' }
-  | { page: 'settings' }
+  /** With the part to bring into view, when something sent the person here for it. */
+  | { page: 'settings'; show?: 'ai' }
   | { page: 'new' };
 
 /** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
@@ -58,6 +60,12 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   /** What is being done with a project right now, by its id. */
   studioBusy: Record<string, 'building' | 'trying'>;
   studioResults: Record<string, StudioResult>;
+  /** What the AI is doing for a project, or what it did last, by the project's id. */
+  studioRuns: Record<string, StudioRun>;
+  /** What the AI is writing right now. It isn't known yet whether that is a remark on the way or its answer. */
+  studioSaying: Record<string, string>;
+  /** Which of the two a project's page shows: what the AI did, or how the last build or try went. The newer one, until the other is picked. */
+  studioShown: Record<string, 'ai' | 'build'>;
 }
 
 export const useStore = create<State>(() => ({
@@ -84,6 +92,9 @@ export const useStore = create<State>(() => ({
   studioSelected: '',
   studioBusy: {},
   studioResults: {},
+  studioRuns: {},
+  studioSaying: {},
+  studioShown: {},
 }));
 
 const { setState: set, getState: get } = useStore;
@@ -190,13 +201,61 @@ export async function runStudio(id: string, doing: 'building' | 'trying') {
     const { [id]: _over, ...studioBusy } = s.studioBusy;
     return { studioBusy, studioResults: result ? { ...s.studioResults, [id]: result } : s.studioResults };
   });
-  set((s) => ({ studioBusy: { ...s.studioBusy, [id]: doing } }));
+  set((s) => ({ studioBusy: { ...s.studioBusy, [id]: doing }, studioShown: { ...s.studioShown, [id]: 'build' } }));
   try {
     // A person who tries a mod wants to see it, so the game stays open.
     done(doing === 'trying' ? await xl.testStudioProject(id, { keep: true }) : { build: await xl.buildStudioProject(id), log: [] });
   } catch (error) {
     done({ log: [], error: message(error) });
   }
+}
+
+/** Whether the AI is working on a project right now. */
+export const studioWorking = (id: string) => (s: State) => s.studioRuns[id]?.state === 'running';
+
+/** Asks the AI to make or change a project. Says whether it started: how it goes arrives by itself. */
+export async function askStudio(id: string, prompt: string): Promise<boolean> {
+  const run = await attempt(xl.startStudioRun(id, prompt));
+  if (!run) return false;
+  // Its first event may be here already, and more of them. Then that is the newer one.
+  if (get().studioRuns[id]?.id !== run.id) showRun(run);
+  return true;
+}
+
+export const stopStudioAsk = (id: string) => void attempt(xl.stopStudioRun(id));
+
+const asked = new Set<string>();
+/** Gets what the AI is doing for a project, or what it did last, when this window doesn't know. Again is for when what it knows is old. */
+export async function loadStudioRun(id: string, again = false) {
+  if (asked.has(id) || (!again && get().studioRuns[id])) return;
+  asked.add(id);
+  const run = await xl.studioRun(id).catch(() => null);
+  asked.delete(id);
+  const known = get().studioRuns[id];
+  // One that began while this was asked for is the newer one.
+  if (run && !(known?.state === 'running' && known.id !== run.id)) showRun(run);
+}
+
+/** Takes a whole run. One that is going on has the page show it. */
+function showRun(run: StudioRun, show = run.state === 'running') {
+  set((s) => {
+    const { [run.projectId]: _said, ...studioSaying } = s.studioSaying;
+    return {
+      studioRuns: { ...s.studioRuns, [run.projectId]: run },
+      studioSaying,
+      studioShown: show ? { ...s.studioShown, [run.projectId]: 'ai' } : s.studioShown,
+    };
+  });
+}
+
+function onStudioRun(event: StudioRunEvent) {
+  const { projectId: id } = event;
+  if (event.type === 'run') return showRun(event.run, event.run.state === 'running' && get().studioRuns[id]?.id !== event.run.id);
+  const run = get().studioRuns[id];
+  // A part of a run this window hasn't seen the start of, as it was opened later. The whole of it is asked for.
+  if (run?.id !== event.runId) return void loadStudioRun(id, true);
+  if (event.type === 'text') return set((s) => ({ studioSaying: { ...s.studioSaying, [id]: event.text } }));
+  set((s) => ({ studioRuns: { ...s.studioRuns, [id]: runWith(run, event) } }));
 }
 
 export function dismissSession(id: string) {
@@ -263,7 +322,9 @@ export async function start() {
         const session = payload as Session;
         const before = get().sessions[session.instanceId]?.phase;
         set((s) => ({ sessions: { ...s.sessions, [session.instanceId]: session } }));
-        if (session.phase === 'running' && before !== 'running' && get().settings.openConsole) {
+        // A game the AI starts to try a mod is its own business: the page stays where it is.
+        const tried = get().studio.some((p) => p.instanceId === session.instanceId && get().studioRuns[p.id]?.state === 'running');
+        if (session.phase === 'running' && before !== 'running' && get().settings.openConsole && !tried) {
           leaveField();
           go({ page: 'instance', id: session.instanceId, tab: 'Console' });
         }
@@ -276,6 +337,7 @@ export async function start() {
         return set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
       }
       case 'studio': return set({ studio: payload as StudioProject[] });
+      case 'studioRun': return onStudioRun(payload as StudioRunEvent);
       case 'log': {
         const { instanceId, lines } = payload as { instanceId: string; lines: LogLine[] };
         return logListeners.forEach((listener) => listener(instanceId, lines));

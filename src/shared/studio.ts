@@ -1,4 +1,4 @@
-import { LOADER_NAMES, type Instance } from './types';
+import { LOADER_NAMES, type Instance, type StudioRun, type StudioRunEvent } from './types';
 
 /** The first Minecraft that isn't obfuscated is 26.1. Versions before it were all 1.x, or snapshots named by week. */
 const FIRST_YEAR = 26;
@@ -13,4 +13,17 @@ export function studioCannot({ name, mc, loader }: Pick<Instance, 'name' | 'mc' 
   const year = Number(/^(\d+)\.\d/.exec(mc)?.[1]);
   if (!(year >= FIRST_YEAR)) return `Studio makes mods for Minecraft 26.1 and newer so far, and ${name} is on ${mc}.`;
   return undefined;
+}
+
+/**
+ * A run with what an event says about it taken in. This is how something that follows the events keeps
+ * the whole run: a step arrives when it starts and again when it changes, by the same id. What the AI
+ * is saying isn't part of the run until it is done, so that event leaves the run as it is.
+ */
+export function runWith(run: StudioRun, event: StudioRunEvent): StudioRun {
+  if (event.type === 'run') return event.run;
+  if (event.runId !== run.id || event.type === 'text') return run;
+  if (event.type === 'usage') return { ...run, usage: event.usage };
+  const known = run.steps.some((step) => step.id === event.step.id);
+  return { ...run, steps: known ? run.steps.map((step) => (step.id === event.step.id ? event.step : step)) : [...run.steps, event.step] };
 }

@@ -10,6 +10,7 @@ import { StudioKeyStore } from '../src/main/core/studio/key';
 import { color, encodePng, enlarge, pngSize } from '../src/main/core/studio/png';
 import { openReference } from '../src/main/core/studio/reference';
 import { describeCall, inside, runTool, TOOLS, type Workbench } from '../src/main/core/studio/tools';
+import { runWith } from '../src/shared/studio';
 import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent } from '../src/shared/types';
 import { kit, standIns } from './studio-kit';
 
@@ -324,6 +325,17 @@ describe('the loop', () => {
     expect(said.at(-1)).toBe('A ruby is in the game now.');
     expect(said.filter(Boolean)[0]).toBe('A ruby is in');
     expect(events.filter((event) => event.type === 'usage')).toHaveLength(3);
+
+    // The window keeps the run by taking each event into it. Before the last one arrives, that is already all of the run but its end.
+    const begun = (events[0] as Extract<StudioRunEvent, { type: 'run' }>).run;
+    const followed = events.slice(1, -1).reduce(runWith, begun);
+    expect(followed.steps).toEqual(run.steps);
+    expect(followed.usage).toEqual(run.usage);
+    expect(begun.steps).toEqual([]);
+    expect(runWith(followed, events.at(-1)!)).toEqual(run);
+    // What is being said isn't part of the run yet, and an event of another run is none of this one's business.
+    expect(runWith(followed, { ...events[0]!, type: 'text', text: 'Hello' })).toBe(followed);
+    expect(runWith(followed, { ...events[0]!, runId: 'run-0', type: 'usage', usage: begun.usage })).toBe(followed);
   });
 
   it('tells the AI what went wrong with a call instead of ending, so it can do something else', async () => {

@@ -533,6 +533,44 @@ textarea.field { height: auto; padding: 12px; font: 13px/1.6 var(--mono); resize
 .outcome .said li { display: block; padding: 0; border: 0; font: 12px/20px var(--mono); color: var(--mid); white-space: pre-wrap; tab-size: 4; }
 .outcome .said .ERROR { color: var(--red); }
 .outcome .said .WARN { color: var(--amber); }
+/*
+ * What the AI did or how the build went, and under it the place to ask the AI for more. The two take the room that is left
+ * under the mod's name, so the place to ask stays in view however much there is to show.
+ */
+.studio-foot { position: relative; z-index: 2; flex: 1 1 0; min-height: 198px; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; margin: 0 24px 24px; }
+.studio-foot > .glass { margin: 0; }
+.studio-foot > section { flex: 0 1 auto; min-height: 126px; display: flex; flex-direction: column; }
+.studio-foot .outcome { flex: 0 1 auto; }
+.outcome > header .seg { flex: none; }
+/* What the AI did has its heading beside it and not above, so the steps and the answer get the panel's whole height. */
+.run { flex-direction: row; }
+.run > header { flex: none; flex-direction: column; align-items: flex-start; width: min(300px, 34%); border-right: 1px solid var(--line2); }
+.run > header > .grow { flex: none; }
+/* What was asked for. A long request shows its start. */
+.run > header p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.run > header > :is(.seg, .btn) { margin-top: auto; }
+.run > header > .seg + .btn { margin-top: 0; }
+.run > ul { padding: 8px 20px; }
+.run li:first-child { border-top: 0; }
+/* A step has a mark in front that tells how it went, and what came of it at the end of the line. */
+.run li > i { flex: none; align-self: center; width: 6px; height: 6px; margin-right: -8px; background: var(--dim); }
+.run li.running > i { background: var(--acc); animation: pulse .9s ease-in-out infinite alternate; }
+.run li.failed > i { background: var(--red); }
+.run li.failed .where { color: var(--red); }
+/* What the AI says on the way, in its own words, as far in as the steps' text. */
+.run li.remark { display: block; padding-left: 18px; color: var(--mid); white-space: pre-wrap; }
+.run li.saying { color: var(--dim); }
+/* What it has to say at the end is what the panel is for, so it is set like text to read. */
+.run li.answer { display: block; max-width: 76ch; padding: 8px 0 14px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; }
+.run li.fold { padding: 6px 0; }
+.run li.where { display: block; max-width: none; }
+.ask { display: flex; align-items: flex-end; gap: 12px; min-height: 60px; padding: 7px 7px 7px 20px; transition: border-color .15s; }
+.ask:focus-within { border-color: var(--edge); }
+.ask textarea {
+  flex: 1; min-width: 0; field-sizing: content; min-height: 44px; max-height: 132px; padding: 11px 0; border: 0; background: none;
+  font-size: 15px; line-height: 22px; resize: none; outline: 0; cursor: text;
+}
+.ask p { align-self: center; padding: 6px 0; }
 /* The form for a new mod takes the place of the mod's page, next to the list. */
 .instances + .page { min-width: 0; }
 

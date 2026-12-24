@@ -8,7 +8,7 @@ import type {
   StudioRunOptions, StudioTest, VersionInfo,
 } from '@shared/types';
 import { settingFits } from '@shared/settings';
-import { LOADER_NAMES, LOADERS, STUDIO_EFFORTS, STUDIO_MODEL } from '@shared/types';
+import { LOADER_NAMES, LOADERS, STUDIO_EFFORTS, STUDIO_MODEL, STUDIO_PROMPT_LIMIT } from '@shared/types';
 import { fromAccent } from './core/accents';
 import { Accounts, type Vault } from './core/auth';
 import * as content from './core/content';
@@ -72,10 +72,8 @@ const DEFAULTS: Settings = {
 const LOG_LIMIT = 5000;
 /** How long a try of a mod waits for the game to say how it went, in seconds, when nothing else is asked for. */
 const TEST_WAIT = 180;
-/** The most that can be asked of the AI in Studio at once, in characters. */
-const PROMPT_LIMIT = 8000;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com'];
+const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com', 'claude.com'];
 
 /** What a dialog for opening files or folders is asked for. */
 export interface PickOptions {
@@ -536,7 +534,7 @@ export class Service {
     const project = await studio.getProject(id);
     const asked = typeof prompt === 'string' ? prompt.trim() : '';
     if (!asked) throw new Error('Say what to make.');
-    if (asked.length > PROMPT_LIMIT) throw new Error(`That is too much to ask for at once. Keep it under ${PROMPT_LIMIT} characters.`);
+    if (asked.length > STUDIO_PROMPT_LIMIT) throw new Error(`That is too much to ask for at once. Keep it under ${STUDIO_PROMPT_LIMIT} characters.`);
     this.leftToTheAi(project);
     const instance = this.studioInstance(project);
     // It builds and tries the mod, and both need the game closed.

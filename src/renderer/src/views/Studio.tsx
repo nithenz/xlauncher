@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { studioCannot } from '@shared/studio';
-import type { Instance, LogLine, StudioOutcome, StudioProblem, StudioProject } from '@shared/types';
+import {
+  STUDIO_PROMPT_LIMIT, type Instance, type LogLine, type StudioKey, type StudioOutcome, type StudioProblem, type StudioProject, type StudioRun, type StudioStep,
+} from '@shared/types';
 import { xl } from '../api';
 import { dayTime, titleSize, versionLine } from '../format';
 import { Select } from '../select';
-import { attempt, go, installing, phaseOf, runStudio, selectedInstance, showInstance, stop, studioProject, useStore } from '../store';
 import {
-  ArrowIcon, Chunk, Key, PlayFilledIcon, PlusIcon, StopFilledIcon, useAdvanced, useEscape, useOpenFolder, worldColor,
+  askStudio, attempt, go, installing, loadStudioRun, phaseOf, runStudio, selectedInstance, showInstance, stop, stopStudioAsk, studioProject, studioWorking, useStore,
+} from '../store';
+import {
+  ArrowIcon, Chunk, Key, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, useAdvanced, useEscape, useLoad, useOpenFolder, worldColor,
 } from '../ui';
 import { Building } from './Library';
 
@@ -48,7 +52,7 @@ const Empty = ({ onNew }: { onNew: () => void }) => (
     <Chunk scene="geode" className="float" />
     <div>
       <h1>Make your first mod</h1>
-      <p>Studio keeps a mod's files, builds them and tries the mod in the game. For now you write the files yourself. Making a mod from a description comes next.</p>
+      <p>Say what a mod should do, and Studio's AI writes it, builds it and tries it in the game until it loads. You can change the mod's files yourself as well.</p>
       <div className="actions">
         <button type="button" className="btn pri big" onClick={onNew}>New mod<PlusIcon size={18} /></button>
       </div>
@@ -59,6 +63,8 @@ const Empty = ({ onNew }: { onNew: () => void }) => (
 function Row({ project, on, onPick }: { project: StudioProject; on: boolean; onPick: () => void }) {
   const instance = useStore(instanceOf(project));
   const busy = useStore((s) => s.studioBusy[project.id]);
+  const working = useStore(studioWorking(project.id));
+  const doing = busy ? (busy === 'building' ? 'Building' : 'Trying') : working ? 'Working' : undefined;
   return (
     <button
       type="button" className="row in-world" style={worldColor(instance?.scene ?? 'blank')} aria-pressed={on}
@@ -70,23 +76,24 @@ function Row({ project, on, onPick }: { project: StudioProject; on: boolean; onP
     >
       <Chunk scene={instance?.scene ?? 'blank'} className="row-art" />
       <b className="clip">{project.name}</b>
-      <span className={`mono ${busy ? 'busy' : ''}`}>{busy ? (busy === 'building' ? 'Building' : 'Trying') : (instance?.mc ?? 'No instance')}</span>
+      <span className={`mono ${doing ? 'busy' : ''}`}>{doing ?? instance?.mc ?? 'No instance'}</span>
     </button>
   );
 }
 
-/** Builds the mod and starts the game with it. While that game runs, it stops it. */
+/** Builds the mod and starts the game with it. While that game runs, it stops it. A game the AI started is the AI's to stop. */
 function TryButton({ project, instance, cannot }: { project: StudioProject; instance?: Instance; cannot: boolean }) {
   const busy = useStore((s) => s.studioBusy[project.id]);
+  const working = useStore(studioWorking(project.id));
   const build = useStore(buildOf(project.id));
   const session = useStore((s) => s.sessions[project.instanceId]);
   const taken = useStore((s) => !!installing(s.jobs, project.instanceId));
-  const phase = phaseOf(session);
+  const phase = working ? 'idle' : phaseOf(session);
   const label = phase === 'running' ? 'Stop' : phase === 'launching' ? 'Preparing' : busy ? 'Building' : 'Try in game';
   const pct = phase === 'launching' ? session!.pct : busy && phase !== 'running' ? (build?.pct ?? 0) : undefined;
   return (
     <button
-      type="button" className={`play ${phase === 'running' ? 'stop' : ''}`} disabled={cannot || taken || phase === 'launching' || (!!busy && phase !== 'running')}
+      type="button" className={`play ${phase === 'running' ? 'stop' : ''}`} disabled={cannot || taken || working || phase === 'launching' || (!!busy && phase !== 'running')}
       onClick={() => (phase === 'running' && instance ? stop(instance.id) : void runStudio(project.id, 'trying'))}
     >
       <span className="clip">{label}</span>
@@ -99,10 +106,23 @@ function Stage({ project }: { project: StudioProject }) {
   const instance = useStore(instanceOf(project));
   const busy = useStore((s) => s.studioBusy[project.id]);
   const phase = useStore((s) => phaseOf(s.sessions[project.instanceId]));
+  const run = useStore((s) => s.studioRuns[project.id]);
+  const built = useStore((s) => !!s.studioResults[project.id]);
+  const picked = useStore((s) => s.studioShown[project.id]);
   const advanced = useAdvanced();
   const openFolder = useOpenFolder();
   const cannot = instance ? studioCannot(instance) : `The instance that ${project.name} was made for is gone.`;
   const scene = instance?.scene ?? 'blank';
+  const working = run?.state === 'running';
+  // What the AI did, until a build or a try comes after it. Once there are both, either can be picked.
+  const shown = run && !cannot && picked !== 'build' ? 'ai' : 'build';
+  useEffect(() => void loadStudioRun(project.id), [project.id]);
+  const pick = run && !cannot && (built || busy) ? (
+    <Segmented
+      label="What to show" className="small" value={shown} options={[{ value: 'ai', label: 'AI' }, { value: 'build', label: 'Build' }]}
+      onChange={(to) => useStore.setState((s) => ({ studioShown: { ...s.studioShown, [project.id]: to } }))}
+    />
+  ) : null;
   return (
     <main className="stage in-world" style={worldColor(scene)}>
       <div className="stage-art"><div className="rise"><div className="float"><Chunk scene={scene} /></div></div></div>
@@ -117,34 +137,191 @@ function Stage({ project }: { project: StudioProject }) {
         <div className="stage-play">
           <div>
             <TryButton project={project} instance={instance} cannot={!!cannot} />
-            <button type="button" className="btn pin" disabled={!!cannot || !!busy || phase !== 'idle'} onClick={() => void runStudio(project.id, 'building')}>Build</button>
+            <button type="button" className="btn pin" disabled={!!cannot || !!busy || working || phase !== 'idle'} onClick={() => void runStudio(project.id, 'building')}>Build</button>
           </div>
           <div>
             <button type="button" className="quiet" onClick={() => void attempt(xl.openStudioProject(project.id))}>{openFolder}</button>
             {instance && <button type="button" className="quiet" onClick={() => showInstance(instance.id)}>Instance</button>}
-            <button type="button" className="quiet danger" disabled={!!busy} onClick={() => void attempt(xl.deleteStudioProject(project.id))}>Delete</button>
+            <button type="button" className="quiet danger" disabled={!!busy || working} onClick={() => void attempt(xl.deleteStudioProject(project.id))}>Delete</button>
           </div>
         </div>
       </div>
-      <section className="glass" aria-label="How it went">
-        <Outcome project={project} instance={instance} cannot={cannot} />
-      </section>
+      <div className="studio-foot">
+        <section className="glass" aria-label="How it went">
+          <Aside value={pick}>
+            {shown === 'ai' && run ? <Run key={run.id} project={project} run={run} /> : <Outcome project={project} instance={instance} cannot={cannot} />}
+          </Aside>
+        </section>
+        {!cannot && <Ask project={project} />}
+      </div>
     </main>
+  );
+}
+
+/** Whether there was a key at the last look, so the next one starts with the right thing and not with an empty space. */
+let lastKey: StudioKey | undefined;
+/** The mod that was just started. Its page opens ready to type into. */
+let fresh: string | undefined;
+
+/** Where the AI is asked to make the mod, or to change it. While it works, this is where it is stopped. */
+function Ask({ project }: { project: StudioProject }) {
+  const working = useStore(studioWorking(project.id));
+  const busy = useStore((s) => !!s.studioBusy[project.id]);
+  const before = useStore((s) => !!s.studioRuns[project.id]);
+  const [loaded] = useLoad(() => xl.studioKey(), []);
+  const key = (lastKey = loaded ?? lastKey);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!working) setStopping(false);
+  }, [working]);
+  useEffect(() => {
+    if (fresh !== project.id || !key?.set) return;
+    fresh = undefined;
+    box.current?.focus();
+  }, [project.id, key?.set]);
+
+  const send = async () => {
+    const prompt = text.trim();
+    if (!prompt || sending || working || busy) return;
+    setSending(true);
+    // What was typed stays until the AI has taken it, so nothing is lost when it can't start.
+    if (await askStudio(project.id, prompt)) setText('');
+    setSending(false);
+  };
+
+  if (!key) return <div className="glass ask" />;
+  if (!key.set) {
+    return (
+      <div className="glass ask">
+        <p className="grow">The AI can write {project.name} from a description. It works with Claude on your own Anthropic account, so it needs an API key from there first.</p>
+        <button type="button" className="btn tall" onClick={() => go({ page: 'settings', show: 'ai' })}>Add a key<ArrowIcon /></button>
+      </div>
+    );
+  }
+  return (
+    <form className="glass ask" onSubmit={(e) => {
+      e.preventDefault();
+      void send();
+    }}>
+      <textarea
+        ref={box} rows={1} maxLength={STUDIO_PROMPT_LIMIT} value={text} disabled={working} spellCheck aria-label={`What ${project.name} should do`}
+        placeholder={working ? 'The AI is working on it' : before ? 'Ask for a change, or for something more' : `Say what ${project.name} should do, such as "add a ruby that can be made into a sword"`}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter sends, as in a chat. With Shift it starts a new line.
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void send();
+        }}
+      />
+      {working ? (
+        <button type="button" className="btn tall danger" disabled={stopping} onClick={() => {
+          setStopping(true);
+          stopStudioAsk(project.id);
+        }}>{stopping ? 'Stopping' : 'Stop'}<StopFilledIcon /></button>
+      ) : (
+        <button type="submit" className="btn tall pri" disabled={!text.trim() || sending || busy}>Ask<ArrowIcon /></button>
+      )}
+    </form>
   );
 }
 
 const CELLS = Array.from({ length: 48 }, (_, i) => i);
 
+/** What every heading of the panel has next to it: the choice between what the AI did and how the build went, when there are both. */
+const AsideContext = createContext<ReactNode>(null);
+const Aside = AsideContext.Provider;
+
 /** A heading with a line under it, and something to press next to them. */
-const Said = ({ title, tone, children, action }: { title: ReactNode; tone?: 'bad'; children: ReactNode; action?: ReactNode }) => (
-  <header>
-    <div className="grow">
-      <h2 className={tone}>{title}</h2>
-      <p className="selectable">{children}</p>
+function Said({ title, tone, children, action }: { title: ReactNode; tone?: 'bad'; children: ReactNode; action?: ReactNode }) {
+  const aside = useContext(AsideContext);
+  return (
+    <header>
+      <div className="grow">
+        <h2 className={tone}>{title}</h2>
+        <p className="selectable">{children}</p>
+      </div>
+      {aside}
+      {action}
+    </header>
+  );
+}
+
+const took = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
+const thousands = (n: number) => n.toLocaleString('en-US');
+
+/** What the AI is doing for a mod, step by step. Once it is done: what it has to say, and the steps for those who want to see how it got there. */
+function Run({ project, run }: { project: StudioProject; run: StudioRun }) {
+  const saying = useStore((s) => s.studioSaying[project.id]);
+  const build = useStore(buildOf(project.id));
+  const session = useStore((s) => s.sessions[project.instanceId]);
+  const advanced = useAdvanced();
+  const [open, setOpen] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  // The list keeps up with what is new, until the person scrolls up to read.
+  const follows = useRef(true);
+  const working = run.state === 'running';
+  useLayoutEffect(() => {
+    if (working && follows.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [working, run.steps, saying]);
+
+  const { name } = project;
+  const phase = phaseOf(session);
+  /** How far a step that takes a while has got. */
+  const so = (step: StudioStep) => {
+    if (step.tool === 'test_in_game' && phase === 'launching') return `Preparing the game, ${session!.pct}%`;
+    if (step.tool === 'test_in_game' && phase === 'running') return 'Waiting for the game';
+    return (step.tool === 'build' || step.tool === 'test_in_game') && build ? `${build.pct}%` : '';
+  };
+  const steps = run.state !== 'done' || open ? run.steps : [];
+  // The whole path is for those who asked for such things. The file's name says enough.
+  const titled = ({ title, file }: StudioStep) => (file && !advanced ? title.replace(file, file.split('/').at(-1)!) : title);
+  const count = run.steps.filter((step) => step.tool !== 'note').length;
+  const { turns, input, output, cacheRead, cacheWrite } = run.usage;
+  const again = <button type="button" className="btn tall" title={run.prompt} onClick={() => void askStudio(project.id, run.prompt)}>Ask again</button>;
+
+  return (
+    <div className={`outcome run ${run.state === 'failed' ? 'failed' : ''}`} role={run.state === 'failed' ? 'alert' : 'status'}>
+      {working ? (
+        <Said title={<><span className="spin" style={{ display: 'inline-block', marginRight: 12 }} />Working on {name}</>}>{run.prompt}</Said>
+      ) : run.state === 'done' ? (
+        <Said title={<><i className="dot" />Finished in {took((run.ended ?? run.started) - run.started)}</>}>{run.prompt}</Said>
+      ) : run.state === 'stopped' ? (
+        <Said title="Stopped" action={again}>What it wrote until then is still in {name}'s folder.</Said>
+      ) : (
+        <Said title="The AI couldn't finish" tone="bad" action={again}>{run.error ?? "Something stopped it, and it didn't say what."}</Said>
+      )}
+      <ul ref={list} onScroll={(e) => {
+        const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+        follows.current = scrollHeight - scrollTop - clientHeight < 24;
+      }}>
+        {!working && run.answer && <li className="answer selectable">{run.answer}</li>}
+        {steps.map((step) => (step.tool === 'note' ? <li key={step.id} className="remark selectable">{step.title}</li> : (
+          <li key={step.id} className={step.state}>
+            <i aria-hidden="true" />
+            <span className="grow selectable">{titled(step)}</span>
+            <span className="where">{step.state === 'running' ? so(step) : step.result}</span>
+          </li>
+        )))}
+        {/* It changes many times a second, which is too much to read out. */}
+        {working && saying && <li className="remark saying" aria-live="off">{saying}</li>}
+        {run.state === 'done' && count > 0 && (
+          <li className="fold">
+            <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide the steps' : count === 1 ? 'Show the one step it took' : `Show the ${count} steps it took`}</button>
+          </li>
+        )}
+        {advanced && !working && turns > 0 && (
+          <li className="where selectable">
+            {run.model} was asked {turns} {turns === 1 ? 'time' : 'times'}: {thousands(input + cacheRead + cacheWrite)} tokens in{cacheRead ? `, ${thousands(cacheRead)} of them from the cache` : ''}, and {thousands(output)} out.
+          </li>
+        )}
+      </ul>
     </div>
-    {action}
-  </header>
-);
+  );
+}
 
 const OUTCOMES: Record<Exclude<StudioOutcome, 'loaded'>, (name: string) => [title: string, text: string]> = {
   crashed: (name) => [`The game crashed with ${name} in it`, 'This is what it said before it gave up.'],
@@ -188,7 +365,7 @@ function Outcome({ project, instance, cannot }: { project: StudioProject; instan
     );
   }
   if (!result) {
-    return <div className="outcome"><Said title="Not built yet">Change the mod's files in its folder, then build it here, or try it in the game.</Said></div>;
+    return <div className="outcome"><Said title="Nothing made yet">Say below what {name} should do, and the AI writes it. Or change the mod's files in its folder yourself, then build it here.</Said></div>;
   }
   if (result.error) return <div className="outcome failed" role="alert"><Said title={`Couldn't build ${name}`} tone="bad">{result.error}</Said></div>;
   if (result.build && !result.build.ok) return <Mistakes name={name} problems={result.build.problems} advanced={advanced} />;
@@ -259,6 +436,7 @@ function NewMod({ onClose }: { onClose: () => void }) {
     const made = await attempt(xl.createStudioProject({ name, instanceId: instance.id }));
     setBusy(false);
     if (!made) return;
+    fresh = made.id;
     // The list arrives by itself a moment later. Until then the new one is put in front here.
     useStore.setState((s) => ({ studioSelected: made.id, studio: s.studio.some((p) => p.id === made.id) ? s.studio : [made, ...s.studio] }));
     onClose();
