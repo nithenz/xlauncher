@@ -365,6 +365,64 @@ export interface Job {
   error?: string;
 }
 
+/** What Studio can make. Data packs and resource packs come after mods. */
+export const STUDIO_KINDS = ['mod'] as const;
+export type StudioKind = (typeof STUDIO_KINDS)[number];
+
+/** Something that is being made in Studio. Its files are a folder of their own, laid out as mod projects usually are. */
+export interface StudioProject {
+  id: string;
+  name: string;
+  kind: StudioKind;
+  /** What the game knows the mod by: lower case letters, digits and underscores. */
+  modId: string;
+  /** The instance it is built for and tried in. What it is built against is exactly what that instance runs. */
+  instanceId: string;
+  created: number;
+  /** When it was last built, and whether that worked. */
+  built?: { at: number; ok: boolean };
+  /** Where its files are. Not saved with the project, because it moves with the game folder. */
+  folder: string;
+}
+
+export interface NewStudioProject {
+  name: string;
+  instanceId: string;
+  kind?: StudioKind;
+}
+
+/** Something the compiler found. */
+export interface StudioProblem {
+  /** Inside the project, with forward slashes. Empty when it isn't about one file. */
+  file: string;
+  line: number;
+  /** Whether it kept the build from working. Anything else is a remark. */
+  error: boolean;
+  text: string;
+}
+
+export interface StudioBuild {
+  ok: boolean;
+  problems: StudioProblem[];
+  /** The name of the file that was put into the instance's mods. */
+  file?: string;
+  seconds: number;
+}
+
+/**
+ * How a try in the game went. "ignored" is a game that started fine but without the mod, and
+ * "closed" one that ended before it said either way.
+ */
+export type StudioOutcome = 'loaded' | 'crashed' | 'ignored' | 'closed' | 'timeout';
+
+export interface StudioTest {
+  build: StudioBuild;
+  /** Left out when it didn't build, so nothing was started. */
+  outcome?: StudioOutcome;
+  /** What the game's log says about it: the lines that tell what went wrong, or else the last ones. */
+  log: LogLine[];
+}
+
 export interface Snapshot {
   instances: Instance[];
   settings: Settings;
@@ -391,13 +449,15 @@ export interface Events {
   job: Job;
   log: { instanceId: string; lines: LogLine[] };
   signIn: SignInEvent;
+  /** Every Studio project, whenever one of them changes. */
+  studio: StudioProject[];
   command: Command;
   gameDir: { path: string; label: string };
 }
 
 /** Written like this so that an event can't be added above and forgotten here. */
 const EVENT_NAMES: Record<keyof Events, true> = {
-  instances: true, settings: true, accounts: true, session: true, job: true, log: true, signIn: true, command: true, gameDir: true,
+  instances: true, settings: true, accounts: true, session: true, job: true, log: true, signIn: true, studio: true, command: true, gameDir: true,
 };
 export const EVENTS = Object.keys(EVENT_NAMES) as (keyof Events)[];
 
@@ -481,6 +541,20 @@ export interface Api {
   /** Project ids already present in an instance. */
   installedProjects(id: string): Promise<string[]>;
 
+  studioProjects(): Promise<StudioProject[]>;
+  /** Makes a project with a mod in it that does nothing yet, but builds and loads. */
+  createStudioProject(input: NewStudioProject): Promise<StudioProject>;
+  /** Asks first, unless a program calls. Resolves to whether the project was deleted. What it put into the instance stays. */
+  deleteStudioProject(id: string): Promise<boolean>;
+  openStudioProject(id: string): Promise<void>;
+  /** Builds the project and puts the result into its instance. Resolves either way: what went wrong is in the result. */
+  buildStudioProject(id: string): Promise<StudioBuild>;
+  /**
+   * Builds the project, starts its instance and waits for the game to say whether the mod loaded.
+   * The game is closed again after that, unless it is to be kept open.
+   */
+  testStudioProject(id: string, options?: { keep?: boolean; timeout?: number }): Promise<StudioTest>;
+
   runtimes(): Promise<Runtime[]>;
   /** The same list, after looking through this computer for Java. Without force, it only looks when the last time is JAVA_RECHECK ago. */
   findRuntimes(force?: boolean): Promise<Runtime[]>;
@@ -507,6 +581,7 @@ export const API_METHODS: (keyof Api)[] = [
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'project', 'installProject', 'installedProjects',
+  'studioProjects', 'createStudioProject', 'deleteStudioProject', 'openStudioProject', 'buildStudioProject', 'testStudioProject',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];
