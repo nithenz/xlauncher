@@ -2,11 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
-import { join } from 'node:path';
-import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron';
+import { isAbsolute, join } from 'node:path';
 import type {
   Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
 } from '@shared/types';
+import { settingFits } from '@shared/settings';
 import { LOADERS } from '@shared/types';
 import { fromAccent } from './core/accents';
 import { Accounts, type Vault } from './core/auth';
@@ -26,8 +26,6 @@ import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
 import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
-import { drawFace } from './face';
-import { BUILD_FILE, fingerprint } from './fingerprint';
 
 interface Config {
   /** Older versions had an accent color, where there are themes now. */
@@ -61,10 +59,74 @@ const DEFAULTS: Settings = {
   onboarded: false,
 };
 
-const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
-
 const LOG_LIMIT = 5000;
 const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com'];
+
+/** What a dialog for opening files or folders is asked for. */
+export interface PickOptions {
+  title: string;
+  properties: ('openFile' | 'openDirectory' | 'multiSelections' | 'createDirectory' | 'treatPackageAsDirectory')[];
+  filters?: { name: string; extensions: string[] }[];
+}
+/** What a dialog for saving a file is asked for. */
+export interface SaveOptions {
+  defaultPath: string;
+  filters: { name: string; extensions: string[] }[];
+}
+
+/** Whoever calls the Api: the window, or another program through the control socket. */
+export interface Caller {
+  /** Whether a path it names is used as it is. The window's isn't: there a file dialog is how the person picks one. */
+  names: boolean;
+  /** Resolves to whether to go ahead with something that can't be undone. */
+  ask(text: string, detail: string, button: string): Promise<boolean>;
+  /** The files or folders to work with. None, when the person cancelled. */
+  pick(options: PickOptions): Promise<string[]>;
+  /** Where to save a file. Nothing, when the person cancelled. */
+  save(options: SaveOptions): Promise<string | undefined>;
+}
+
+/**
+ * Everything the service needs from outside itself. The desktop app gives it Electron's. xlmc, when
+ * it runs the launcher without a window, gives it what Node and the system have.
+ */
+export interface Outside {
+  /** The launcher's data folder: settings, accounts, and the game folder unless another was chosen. */
+  dir: string;
+  /** The launcher's version. */
+  version: string;
+  /** The Azure client ID that Microsoft sign-in uses. Empty when the build has none. */
+  clientId: string;
+  vault: Vault;
+  /** Whether sign-ins are also kept where a launcher without a keychain can read them. See Accounts. */
+  keepOpen?: boolean;
+  /** How the build names itself, and the lines About shows. Asked once, at the start. */
+  describe(): Promise<{ label: string; about: [string, string][] }>;
+  /** The face on a skin, as a picture to show next to the account. Nothing, when it can't be drawn. */
+  drawFace(skinUrl: string): Promise<string | undefined>;
+  emit<K extends keyof Events>(name: K, payload: Events[K]): void;
+  settingsChanged(settings: Settings): void;
+  /** A game started or ended. */
+  activityChanged(): void;
+  /** The person at the window, who is asked and picks files. Without a window there is nobody. */
+  person?: Caller;
+  /** Opens a file or folder with what the system uses for it. */
+  open(path: string): Promise<void>;
+  /** Shows a file in its folder. */
+  reveal(path: string): Promise<void>;
+  /** Opens a web page in the browser. */
+  browse(url: string): Promise<void>;
+  copy(text: string): Promise<void>;
+  /** Puts the window away while a game runs, and brings it back. */
+  hideWindow?(): void;
+  showWindow?(): void;
+}
+
+const needsPath = async (): Promise<never> => {
+  throw new Error('That needs a path.');
+};
+/** Nobody is there to ask, so a program says everything itself, and has agreed to what it calls. */
+const PROGRAM: Caller = { names: true, ask: async () => true, pick: needsPath, save: needsPath };
 
 interface Running {
   session: Session;
@@ -75,26 +137,13 @@ interface Running {
   counted?: number;
 }
 
-/** What identifies this build. A development build also names its native code, committed or not. */
-async function readBuild(): Promise<{ label: string; facts: [string, string][] }> {
-  const out = join(import.meta.dirname, '..');
-  const info = await readJson<{ label: string; commit?: string }>(join(out, BUILD_FILE));
-  const facts: [string, string][] = info?.commit ? [['Commit', info.commit]] : [];
-  if (!app.isPackaged) {
-    const native = await fingerprint(out);
-    const built = new Date(native.built).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    facts.push(['Native build', `${native.id}, ${built}`]);
-  }
-  return { label: info?.label ?? app.getVersion(), facts };
-}
-
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class Service {
   settings: Settings = { ...DEFAULTS };
-  private build: Awaited<ReturnType<typeof readBuild>> = { label: app.getVersion(), facts: [] };
-  private readonly configFile = join(app.getPath('userData'), 'config.json');
-  private readonly defaultDir = join(app.getPath('userData'), 'game');
+  private build: Awaited<ReturnType<Outside['describe']>>;
+  private readonly configFile: string;
+  private readonly defaultDir: string;
   private readonly running = new Map<string, Running>();
   private readonly jobs = new Map<string, Job>();
   private readonly logs = new Map<string, LogLine[]>();
@@ -104,15 +153,13 @@ export class Service {
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
-  constructor(
-    private readonly emit: <K extends keyof Events>(name: K, payload: Events[K]) => void,
-    private readonly window: () => BrowserWindow | undefined,
-    private readonly settingsChanged: (settings: Settings) => void,
-    private readonly activityChanged: () => void,
-    clientId: string,
-    vault: Vault,
-  ) {
-    this.accounts = new Accounts(join(app.getPath('userData'), 'accounts.json'), clientId, vault, drawFace, (list) => this.emit('accounts', list));
+  constructor(private readonly outside: Outside) {
+    this.build = { label: outside.version, about: [['Version', outside.version]] };
+    this.configFile = join(outside.dir, 'config.json');
+    this.defaultDir = join(outside.dir, 'game');
+    this.accounts = new Accounts(
+      join(outside.dir, 'accounts.json'), outside.clientId, outside.vault, outside.drawFace, (list) => this.emit('accounts', list), outside.keepOpen,
+    );
     store.onInstancesChanged(() => this.emit('instances', store.listInstances()));
     // Playtime is saved every minute, so it survives the launcher closing before the game does.
     this.clock = setInterval(() => void this.countPlaytime(), 60_000);
@@ -120,7 +167,7 @@ export class Service {
 
   async start(): Promise<void> {
     // Read once at the start: a rebuild replaces the files, but not the code that is running.
-    this.build = await readBuild().catch(() => this.build);
+    this.build = await this.outside.describe().catch(() => this.build);
     const config = await readJson<Config>(this.configFile);
     const memory = Math.round(os.totalmem() / 1024 ** 3);
     const { accent, ...saved } = config?.settings ?? {};
@@ -130,7 +177,7 @@ export class Service {
     await setRoot(config?.gameDir ?? this.defaultDir).catch(() => setRoot(this.defaultDir));
     await store.loadInstances();
     await this.accounts.load();
-    this.settingsChanged(this.settings);
+    this.outside.settingsChanged(this.settings);
   }
 
   async dispose(): Promise<void> {
@@ -140,6 +187,20 @@ export class Service {
 
   get playing(): Session[] {
     return [...this.running.values()].filter((r) => r.session.phase === 'running').map((r) => r.session);
+  }
+
+  /** What is going on that stopping the launcher would cut off, a line for each. Nothing, when it can stop. */
+  activity(): string[] {
+    const name = (id: string) => store.listInstances().find((i) => i.id === id)?.name ?? 'A game';
+    return [
+      ...[...this.running.values()].filter((r) => r.session.phase !== 'ended')
+        .map((r) => `${name(r.session.instanceId)} is ${r.session.phase === 'running' ? 'running' : 'starting'}.`),
+      ...[...this.jobs.values()].filter((j) => j.state === 'running' || j.state === 'paused').map((j) => `${j.title} is being installed.`),
+    ];
+  }
+
+  private emit<K extends keyof Events>(name: K, payload: Events[K]): void {
+    this.outside.emit(name, payload);
   }
 
   private saveConfig() {
@@ -162,7 +223,7 @@ export class Service {
     this.emit('session', run.session);
     if (run.session.phase === phase) return;
     this.updateGate();
-    this.activityChanged();
+    this.outside.activityChanged();
   }
 
   /** Holds background downloads back while a game is running. */
@@ -235,7 +296,7 @@ export class Service {
         jvmArgs: instance.jvmArgs || this.settings.jvmArgs,
         gameArgs: instance.gameArgs || this.settings.gameArgs,
         window: instance.window === 'default' ? this.settings.window : instance.window,
-        launcherVersion: app.getVersion(),
+        launcherVersion: this.outside.version,
       });
       if (prepared.javaStandIn) note(`Couldn't download Java ${prepared.javaMajor}, so this uses the one in ${prepared.java}`);
       if (prepared.colorsMixedUp) note("Couldn't download LegacyFix, so red and blue are mixed up this time");
@@ -278,7 +339,7 @@ export class Service {
         const now = Date.now();
         run.counted = now;
         this.update(run, { phase: 'running', pct: 100, startedAt: now, demo });
-        if (this.settings.hideWhilePlaying) this.window()?.hide();
+        if (this.settings.hideWhilePlaying) this.outside.hideWindow?.();
         resolve();
       });
       for (const stream of [child.stdout!, child.stderr!]) {
@@ -309,20 +370,7 @@ export class Service {
       exitCode: run.stopped ? 0 : code,
       error: crashed ? `Minecraft closed with exit code ${code ?? 'unknown'}.` : undefined,
     });
-    if (this.settings.hideWhilePlaying && !this.playing.length) this.window()?.show();
-  }
-
-  private async ask(text: string, detail: string, button: string): Promise<boolean> {
-    const window = this.window();
-    const options = { type: 'warning' as const, message: text, detail, buttons: [button, 'Cancel'], defaultId: 1, cancelId: 1 };
-    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
-    return response === 0;
-  }
-
-  private async pick(options: Electron.OpenDialogOptions): Promise<string[]> {
-    const window = this.window();
-    const { filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-    return filePaths;
+    if (this.settings.hideWhilePlaying && !this.playing.length) this.outside.showWindow?.();
   }
 
   private busy(id: string) {
@@ -377,7 +425,16 @@ export class Service {
     }
   }
 
-  readonly api: Api = {
+  /** A path the caller named, when it is one to take as it is. */
+  private named(caller: Caller, path: unknown): string | undefined {
+    if (!caller.names || path === undefined || path === null) return undefined;
+    // Seen from here, a relative path would start in the launcher's folder, not in the program's.
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(`${String(path)} isn't a full path.`);
+    return path;
+  }
+
+  /** The Api as one caller gets it. Only who is asked, and whose paths are taken, differs between them. */
+  private readonly surface = (caller: Caller): Api => ({
     snapshot: async () => ({
       instances: store.listInstances(),
       settings: this.settings,
@@ -391,34 +448,21 @@ export class Service {
       arch: process.arch,
       totalMemory: Math.round(os.totalmem() / 1024 ** 3),
       version: this.build.label,
-      about: [
-        ['Version', app.getVersion()],
-        ...this.build.facts,
-        ['Build', app.isPackaged ? 'Installed app' : 'Development'],
-        ['Electron', process.versions.electron],
-        ['Chromium', process.versions.chrome],
-        ['Node.js', process.versions.node],
-        // An Intel build on Apple silicon works, but slowly, and is easy to install by mistake.
-        ['System', `${SYSTEMS[process.platform] ?? process.platform} ${process.getSystemVersion()} · ${process.arch}${app.runningUnderARM64Translation ? ' on an ARM computer' : ''}`],
-        ['Memory', `${Math.round(os.totalmem() / 1024 ** 3)} GB`],
-      ],
+      about: this.build.about,
     }),
 
     setSettings: async (patch) => {
-      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => {
-        const usual = DEFAULTS[k as keyof Settings];
-        return k in DEFAULTS && typeof v === typeof usual && Array.isArray(v) === Array.isArray(usual);
-      }));
+      const known = Object.fromEntries(Object.entries(patch).filter(([k, v]) => Object.hasOwn(DEFAULTS, k) && settingFits(k, v, DEFAULTS[k as keyof Settings])));
       this.settings = { ...this.settings, ...known };
       await this.saveConfig();
-      this.settingsChanged(this.settings);
+      this.outside.settingsChanged(this.settings);
       this.updateGate();
       this.emit('settings', this.settings);
     },
 
-    chooseGameDir: async () => {
+    chooseGameDir: async (path) => {
       if ([...this.running.values()].some((r) => r.session.phase !== 'ended')) throw new Error('Close the game first.');
-      const [dir] = await this.pick({ title: 'Choose the game folder', properties: ['openDirectory', 'createDirectory'] });
+      const dir = this.named(caller, path) ?? (await caller.pick({ title: 'Choose the game folder', properties: ['openDirectory', 'createDirectory'] }))[0];
       if (!dir) return;
       // A folder with other things in it gets its own subfolder, so nothing gets mixed up.
       const ours = await exists(join(dir, 'instances'));
@@ -429,10 +473,7 @@ export class Service {
       this.emit('gameDir', { path: paths.root, label: this.label(paths.root) });
     },
 
-    openGameDir: async () => {
-      const problem = await shell.openPath(paths.root);
-      if (problem) throw new Error(problem);
-    },
+    openGameDir: () => this.outside.open(paths.root),
 
     versions: versionList,
     versionInfo: async (mc): Promise<VersionInfo> => {
@@ -467,7 +508,7 @@ export class Service {
     deleteInstance: async (id) => {
       this.busy(id);
       const { name } = store.getInstance(id);
-      const sure = await this.ask(`Delete ${name}?`, 'This removes its mods, worlds, backups and screenshots for good.', 'Delete');
+      const sure = await caller.ask(`Delete ${name}?`, 'This removes its mods, worlds, backups and screenshots for good.', 'Delete');
       if (sure) await store.deleteInstance(id);
       return sure;
     },
@@ -478,38 +519,34 @@ export class Service {
       if (!(sub in names)) return;
       const dir = join(store.gameDir(store.getInstance(id).id), names[sub]);
       await mkdir(dir, { recursive: true });
-      const problem = await shell.openPath(dir);
-      if (problem) throw new Error(problem);
+      await this.outside.open(dir);
     },
     instancePaths: (id) => instancePaths(store.getInstance(id)),
     showInstancePath: async (id, pathId) => {
       const found = (await instancePaths(store.getInstance(id))).find((p) => p.id === pathId);
       if (!found?.exists) throw new Error("That isn't there any more.");
-      if (found.kind === 'file') return shell.showItemInFolder(found.path);
-      const problem = await shell.openPath(found.path);
-      if (problem) throw new Error(problem);
+      await (found.kind === 'file' ? this.outside.reveal(found.path) : this.outside.open(found.path));
     },
     libraries: (id) => instanceLibraries(store.getInstance(id)),
     showLibrary: async (id, libraryId) => {
       const found = (await instanceLibraries(store.getInstance(id))).libraries.find((l) => l.id === libraryId);
       if (!found?.exists) throw new Error("That isn't there any more.");
-      shell.showItemInFolder(found.path);
+      await this.outside.reveal(found.path);
     },
 
     importPack: async (path) => {
-      const [picked] = path ? [path] : await this.pick({
+      // The window's own path is of a file that was dropped on it, or opened with the launcher.
+      const picked = this.named(caller, path) ?? (path || (await caller.pick({
         title: 'Import a modpack', properties: ['openFile'], filters: [{ name: 'Modpack', extensions: ['mrpack', 'zip'] }],
-      });
+      }))[0]);
       return picked ? this.importFrom(picked) : null;
     },
-    exportPack: async (id) => {
+    exportPack: async (id, path) => {
       const instance = store.getInstance(id);
-      const options = {
+      const filePath = this.named(caller, path) ?? await caller.save({
         defaultPath: `${instance.name.replace(/[/\\:*?"<>|]/g, '')}.mrpack`,
         filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }],
-      };
-      const window = this.window();
-      const { filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+      });
       if (!filePath) return null;
       await exportPack(instance, filePath);
       this.exported.add(filePath);
@@ -517,7 +554,7 @@ export class Service {
     },
     showExport: async (path) => {
       if (!this.exported.has(path) || !(await exists(path))) throw new Error("That file isn't there any more.");
-      shell.showItemInFolder(path);
+      await this.outside.reveal(path);
     },
 
     launch: (id, target) => this.run(id, { world: target?.world && plainName(target.world), server: target?.server }),
@@ -552,16 +589,10 @@ export class Service {
     worldDetails: (id, world) => worldDetails(store.getInstance(id).id, world),
     worldSize: (id, world) => worldSize(store.getInstance(id).id, world),
     worldChunks: (id, world) => worldChunks(store.getInstance(id).id, world),
-    showWorld: async (id, world) => {
-      const problem = await shell.openPath(worldFolder(store.getInstance(id).id, world));
-      if (problem) throw new Error(problem);
-    },
+    showWorld: (id, world) => this.outside.open(worldFolder(store.getInstance(id).id, world)),
     playerNames: (id, world, ids) => playerNames(store.getInstance(id).id, world, ids),
     screenshots: (id) => store.listScreenshots(store.getInstance(id).id),
-    openScreenshot: async (id, file) => {
-      const problem = await shell.openPath(join(store.gameDir(store.getInstance(id).id), 'screenshots', plainName(file)));
-      if (problem) throw new Error(problem);
-    },
+    openScreenshot: (id, file) => this.outside.open(join(store.gameDir(store.getInstance(id).id), 'screenshots', plainName(file))),
 
     content: (id, kind) => content.listContent(store.getInstance(id).id, this.kind(kind)),
     checkUpdates: (id, kind) => content.checkUpdates(store.getInstance(id), this.kind(kind)),
@@ -575,18 +606,25 @@ export class Service {
     },
     removeContent: async (id, kind, file) => {
       this.busy(id);
-      const sure = await this.ask(`Remove ${file}?`, `It is deleted from ${store.getInstance(id).name}.`, 'Remove');
+      const sure = await caller.ask(`Remove ${file}?`, `It is deleted from ${store.getInstance(id).name}.`, 'Remove');
       if (sure) await content.removeContent(id, this.kind(kind), file);
       return sure;
     },
-    addLocalContent: async (id, kind) => {
+    addLocalContent: async (id, kind, paths) => {
       const folder = join(store.gameDir(store.getInstance(id).id), content.FOLDERS[this.kind(kind)]);
       const extension = kind === 'mod' ? 'jar' : 'zip';
-      const picked = await this.pick({ title: 'Add files', properties: ['openFile', 'multiSelections'], filters: [{ name: extension, extensions: [extension] }] });
+      const given = (Array.isArray(paths) ? paths : []).flatMap((path) => this.named(caller, path) ?? []);
+      // The file dialog only offers these. A file of another kind would be copied and then never show up.
+      const wrong = given.find((path) => !path.toLowerCase().endsWith(`.${extension}`));
+      if (wrong) throw new Error(`${wrong} isn't a .${extension} file.`);
+      const picked = given.length
+        ? given
+        : await caller.pick({ title: 'Add files', properties: ['openFile', 'multiSelections'], filters: [{ name: extension, extensions: [extension] }] });
       return content.copyIn(picked, folder);
     },
 
     search: modrinth.search,
+    project: modrinth.project,
     installProject: async (project, instanceId) => {
       if (project.type === 'modpack') return this.installPack(project);
       if (!instanceId) throw new Error('Pick an instance to install to.');
@@ -604,10 +642,10 @@ export class Service {
     showRuntime: async (id) => {
       const { path } = await java.getRuntime(id);
       if (!(await exists(path))) throw new Error('That Java runtime is gone.');
-      shell.showItemInFolder(path);
+      await this.outside.reveal(path);
     },
-    addRuntime: async () => {
-      const [picked] = await this.pick({ title: 'Choose a Java folder', properties: ['openDirectory', 'openFile', 'treatPackageAsDirectory'] });
+    addRuntime: async (path) => {
+      const picked = this.named(caller, path) ?? (await caller.pick({ title: 'Choose a Java folder', properties: ['openDirectory', 'openFile', 'treatPackageAsDirectory'] }))[0];
       return picked ? java.addCustomRuntime(picked) : null;
     },
     removeRuntime: java.removeRuntime,
@@ -620,13 +658,22 @@ export class Service {
     switchAccount: (id) => this.accounts.use(id),
     signOut: (id) => this.accounts.signOut(id),
 
-    copyText: async (text) => clipboard.writeText(String(text)),
+    copyText: (text) => this.outside.copy(String(text)),
     openExternal: async (url) => {
       const { protocol, hostname } = new URL(url);
       if (protocol !== 'https:' || !EXTERNAL.some((h) => hostname === h || hostname.endsWith(`.${h}`))) throw new Error('That link is not allowed.');
-      await shell.openExternal(url);
+      await this.outside.browse(url);
     },
-  };
+  });
+
+  /** For other programs. */
+  readonly program: Api = this.surface(PROGRAM);
+
+  private forPerson?: Api;
+  /** For the window, which asks the person. Without a window it is what a program gets. */
+  get api(): Api {
+    return (this.forPerson ??= this.outside.person ? this.surface(this.outside.person) : this.program);
+  }
 
   private kind(kind: ContentKind): ContentKind {
     if (!(kind in content.FOLDERS)) throw new Error(`Unknown kind of content: ${kind}`);

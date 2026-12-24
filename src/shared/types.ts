@@ -20,6 +20,7 @@ export const LIBRARY_THEMES = ['worlds', 'end', 'nether', 'overworld'] as const;
 export type LibraryTheme = (typeof LIBRARY_THEMES)[number];
 
 export type WindowSize = 'default' | 'fullscreen' | `${number}x${number}`;
+export const WINDOW_SIZE = /^(default|fullscreen|\d{3,5}x\d{3,5})$/;
 
 export interface Instance {
   id: string;
@@ -338,6 +339,7 @@ export interface Project {
   type: ProjectType;
   title: string;
   about: string;
+  /** Empty when the project wasn't found by searching, because Modrinth only names the author there. */
   author: string;
   icon?: string;
   downloads: number;
@@ -393,16 +395,28 @@ export interface Events {
   gameDir: { path: string; label: string };
 }
 
+/** Written like this so that an event can't be added above and forgotten here. */
+const EVENT_NAMES: Record<keyof Events, true> = {
+  instances: true, settings: true, accounts: true, session: true, job: true, log: true, signIn: true, command: true, gameDir: true,
+};
+export const EVENTS = Object.keys(EVENT_NAMES) as (keyof Events)[];
+
 /** What a copy of an instance is called. A long name is cut, so the copy never ends up with the same one. */
 export const copyName = (name: string) => `${name.slice(0, 55).trimEnd()} copy`;
 
 export type Command =
   | 'library' | 'grid' | 'world' | 'discover' | 'settings' | 'previous-tab' | 'next-tab' | 'new-instance' | 'palette' | 'play' | 'stop' | 'about';
 
+/**
+ * Everything the launcher can be asked to do. The window calls it, and so do other programs, through
+ * the socket in control.ts. A few methods say they take a path "from a program". There the window
+ * always gets a file dialog, and a program, which can't be shown one, gives the full path.
+ */
 export interface Api {
   snapshot(): Promise<Snapshot>;
   setSettings(patch: Partial<Settings>): Promise<void>;
-  chooseGameDir(): Promise<void>;
+  /** Takes the folder from a program. One that already has other things in it gets a subfolder for the game. */
+  chooseGameDir(path?: string): Promise<void>;
   openGameDir(): Promise<void>;
 
   versions(): Promise<McVersion[]>;
@@ -414,7 +428,7 @@ export interface Api {
   markOpened(id: string): Promise<void>;
   /** Makes a copy under the name from copyName. Its worlds only come along when asked for. */
   duplicateInstance(id: string, worlds: boolean): Promise<Instance>;
-  /** Asks first. Resolves to whether the instance was deleted. */
+  /** Asks first, unless a program calls. Resolves to whether the instance was deleted. */
   deleteInstance(id: string): Promise<boolean>;
   instanceSize(id: string): Promise<number>;
   /** A SHA-256 of what the instance runs, or null before its first launch has settled the loader version. */
@@ -430,7 +444,8 @@ export interface Api {
 
   /** Opens a file dialog when no path is given. Resolves to null when cancelled. */
   importPack(path?: string): Promise<Instance | null>;
-  exportPack(id: string): Promise<string | null>;
+  /** Takes the file to write from a program. Resolves to where the modpack was saved, or to null when cancelled. */
+  exportPack(id: string, path?: string): Promise<string | null>;
   /** Shows an exported modpack in its folder. Takes a path that exportPack returned since the app started. */
   showExport(path: string): Promise<void>;
 
@@ -454,10 +469,14 @@ export interface Api {
   checkUpdates(id: string, kind: ContentKind): Promise<ContentItem[]>;
   toggleContent(id: string, kind: ContentKind, file: string, on: boolean): Promise<void>;
   updateContent(id: string, kind: ContentKind, files: string[]): Promise<void>;
+  /** Asks first, unless a program calls. Resolves to whether the file was removed. */
   removeContent(id: string, kind: ContentKind, file: string): Promise<boolean>;
-  addLocalContent(id: string, kind: ContentKind): Promise<number>;
+  /** Takes the files from a program. Resolves to how many were added. */
+  addLocalContent(id: string, kind: ContentKind, paths?: string[]): Promise<number>;
 
   search(query: SearchQuery): Promise<SearchResult>;
+  /** One project, by its id or by the name in its address on Modrinth. */
+  project(ref: string): Promise<Project>;
   installProject(project: Project, instanceId?: string): Promise<void>;
   /** Project ids already present in an instance. */
   installedProjects(id: string): Promise<string[]>;
@@ -467,7 +486,8 @@ export interface Api {
   findRuntimes(force?: boolean): Promise<Runtime[]>;
   runtimeDetails(id: string): Promise<RuntimeDetails>;
   showRuntime(id: string): Promise<void>;
-  addRuntime(): Promise<Runtime | null>;
+  /** Takes the Java folder, or the program in it, from a program. */
+  addRuntime(path?: string): Promise<Runtime | null>;
   removeRuntime(id: string): Promise<void>;
 
   startSignIn(): Promise<DeviceCode>;
@@ -486,7 +506,7 @@ export const API_METHODS: (keyof Api)[] = [
   'importPack', 'exportPack', 'showExport', 'launch', 'stop', 'log',
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
-  'search', 'installProject', 'installedProjects',
+  'search', 'project', 'installProject', 'installedProjects',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];

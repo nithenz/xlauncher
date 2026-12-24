@@ -16,12 +16,12 @@ export async function readJson<T>(path: string): Promise<T | undefined> {
   }
 }
 
-/** Replaces the file in one step, so a crash never leaves half a file behind. */
-export async function writeFileSafe(path: string, data: string | Uint8Array): Promise<void> {
+/** Replaces the file in one step, so a crash never leaves half a file behind. A mode says who may read it. */
+export async function writeFileSafe(path: string, data: string | Uint8Array, mode?: number): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
   try {
-    await writeFile(temp, data);
+    await writeFile(temp, data, { mode });
     await rename(temp, path);
   } catch (error) {
     await rm(temp, { force: true });
@@ -29,8 +29,8 @@ export async function writeFileSafe(path: string, data: string | Uint8Array): Pr
   }
 }
 
-export const writeJson = (path: string, value: unknown) =>
-  writeFileSafe(path, JSON.stringify(value, null, 2));
+export const writeJson = (path: string, value: unknown, mode?: number) =>
+  writeFileSafe(path, JSON.stringify(value, null, 2), mode);
 
 export async function hashFile(path: string, algorithm: 'sha1' | 'sha256' | 'sha512' = 'sha1'): Promise<string> {
   const hash = createHash(algorithm);
