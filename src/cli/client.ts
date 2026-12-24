@@ -22,7 +22,7 @@ export class CallError extends Error {
 export type Happening = { [K in keyof Events]: { name: K; payload: Events[K] } }[keyof Events];
 type Listener = (event: Happening) => void;
 
-/** A connection to the running launcher. */
+/** A connection to the running launcher: the desktop app, or the launcher that xlmc runs without a window. */
 export class Client {
   /** Every method of the launcher, called as if it were here. */
   readonly api = new Proxy({}, {
@@ -37,6 +37,8 @@ export class Client {
   readonly closed: Promise<void>;
   /** What the launcher said about itself. */
   hello: Hello = { name: '', version: '', protocol: 0 };
+  /** The data folder of the launcher this talks to. */
+  dir = '';
 
   private last = 0;
   private waiting = '';
@@ -72,11 +74,13 @@ export class Client {
     }).catch(() => Promise.reject(new NotRunning(dir)));
     socket.setEncoding('utf8');
     const client = new Client(socket);
+    client.dir = dir;
     try {
       client.hello = (await client.request(HELLO, { token: endpoint.token })) as Hello;
-    } catch (error) {
+    } catch {
+      // It hung up, or the file was of a launcher that has just made way for the next. Either way this one is gone.
       client.close();
-      throw error;
+      throw new NotRunning(dir);
     }
     return client;
   }

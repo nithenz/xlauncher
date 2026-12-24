@@ -21,6 +21,12 @@ interface Saved {
   xuid: string;
   /** Both tokens, encrypted. Missing when this computer offers no secure storage. */
   secret?: string;
+  /**
+   * Both tokens as they are, for a launcher that has no keychain to encrypt them with: the one xlmc
+   * runs without a window. An account has this once it was signed in there, and from then on every
+   * launcher keeps it up to date, so the account works in all of them.
+   */
+  open?: Secret;
   expires: number;
 }
 interface Secret {
@@ -136,6 +142,8 @@ export class Accounts {
     private readonly vault: Vault,
     private readonly drawFace: (skinUrl: string) => Promise<string | undefined>,
     private readonly changed: (accounts: Account[]) => void,
+    /** Whether every sign-in made here is also kept unencrypted in the file. For a launcher without a keychain. */
+    private readonly keepOpen = false,
   ) {}
 
   get ready(): boolean {
@@ -153,18 +161,20 @@ export class Accounts {
   }
 
   private async save(): Promise<void> {
-    await writeJson(this.file, { active: this.active, accounts: this.saved });
+    // Only its owner may read it: it can hold tokens that aren't encrypted.
+    await writeJson(this.file, { active: this.active, accounts: this.saved }, 0o600);
     this.changed(this.list());
   }
 
   private secret(account: Saved): Secret | undefined {
     const kept = this.memory.get(account.id);
-    if (kept || !account.secret) return kept;
+    if (kept) return kept;
     try {
-      return JSON.parse(this.vault.unlock(account.secret)) as Secret;
+      if (account.secret) return JSON.parse(this.vault.unlock(account.secret)) as Secret;
     } catch {
-      return undefined;
+      // Locked by a keychain this launcher can't use. The open copy is the same, where there is one.
     }
+    return account.open;
   }
 
   private async store(session: Session, refresh: string): Promise<void> {
@@ -174,7 +184,9 @@ export class Accounts {
     const face = (session.skin && (await this.drawFace(session.skin).catch(() => undefined))) || before?.face;
     const account: Saved = {
       id: session.id, name: session.name, xuid: session.xuid, face, expires: session.expires,
+      // Left out without a keychain, and then the copy from before is dropped too: it holds the old tokens.
       secret: this.vault.available() ? this.vault.lock(JSON.stringify(secret)) : undefined,
+      open: this.keepOpen || before?.open ? secret : undefined,
     };
     this.saved = before ? this.saved.map((a) => (a.id === account.id ? account : a)) : [...this.saved, account];
   }
@@ -249,6 +261,9 @@ export class Accounts {
     });
     const secret = this.secret(account);
     const expired = `Sign in to ${account.name} again in Settings to keep playing.`;
+    if (!secret && account.secret && !this.vault.available()) {
+      throw new Error(`${account.name} was signed in from the XLauncher window, which keeps that in this computer's keychain. It can't be read without the window, so sign in to ${account.name} here as well.`);
+    }
     if (!secret) throw new Error(expired);
     if (account.expires - Date.now() > 10 * 60_000) return make(secret.access, account);
 

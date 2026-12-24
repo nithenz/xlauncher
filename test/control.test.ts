@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CallError, Client, NotRunning } from '../src/cli/client';
 import { exists } from '../src/main/core/files';
-import { Control } from '../src/main/control';
+import { askToLeave, Control, gone, Taken, type ControlOptions } from '../src/main/control';
 import { CODES, ENDPOINT_FILE, type Endpoint } from '../src/shared/control';
 
 const windows = process.platform === 'win32';
@@ -13,10 +13,12 @@ let dir: string;
 let control: Control;
 let calls: [method: string, args: unknown[]][];
 
-const launcher = (folder: string) =>
+const launcher = (folder: string, more: Partial<ControlOptions> = {}) =>
   new Control({
     dir: folder,
     version: '1.2.3',
+    window: true,
+    ...more,
     methods: ['echo', 'nothing', 'fail'],
     events: ['job', 'log'],
     call: async (method, args) => {
@@ -59,7 +61,7 @@ describe('the endpoint file', () => {
   it('says where the socket is, and only its owner can read it', async () => {
     const endpoint = await control.start();
     expect(JSON.parse(await readFile(join(dir, ENDPOINT_FILE), 'utf8'))).toEqual(endpoint);
-    expect(endpoint).toMatchObject({ protocol: 1, version: '1.2.3', pid: process.pid });
+    expect(endpoint).toMatchObject({ protocol: 1, version: '1.2.3', pid: process.pid, window: true });
     expect(endpoint.token).toMatch(/^[0-9a-f]{64}$/);
     if (windows) return;
     expect(endpoint.socket).toBe(join(dir, 'control.sock'));
@@ -100,8 +102,126 @@ describe('the endpoint file', () => {
     await writeFile(join(dir, 'control.sock'), '');
     await control.start();
     const client = await Client.connect(dir);
-    expect(client.hello).toEqual({ name: 'XLauncher', version: '1.2.3', protocol: 1 });
+    expect(client.hello).toEqual({ name: 'XLauncher', version: '1.2.3', protocol: 1, window: true });
     client.close();
+  });
+});
+
+describe('one launcher at a time', () => {
+  it('turns the second away and leaves the first as it is', async () => {
+    const endpoint = await control.start();
+    const second = launcher(dir, { window: false });
+    await expect(second.start()).rejects.toBeInstanceOf(Taken);
+    await expect(second.start()).rejects.toMatchObject({ endpoint });
+    await second.stop();
+    expect(JSON.parse(await readFile(join(dir, ENDPOINT_FILE), 'utf8'))).toEqual(endpoint);
+    const client = await Client.connect(dir);
+    expect(await client.request('echo', ['still here'])).toEqual(['still here']);
+    client.close();
+  });
+
+  it('lets one through when many start at the same moment', async () => {
+    const many = Array.from({ length: 6 }, () => launcher(dir));
+    const started = await Promise.allSettled(many.map((one) => one.start()));
+    expect(started.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    for (const s of started) if (s.status === 'rejected') expect(s.reason).toBeInstanceOf(Taken);
+    const client = await Client.connect(dir);
+    expect(await client.request('echo', [1])).toEqual([1]);
+    client.close();
+    await Promise.all(many.map((one) => one.stop()));
+    expect(await exists(join(dir, ENDPOINT_FILE))).toBe(false);
+  });
+
+  it('starts where a launcher was killed and left its file', async () => {
+    const dead = { protocol: 1, socket: windows ? '\\\\.\\pipe\\xlauncher-gone' : join(dir, 'control.sock'), token: 'f'.repeat(64), pid: 1, version: '0.9.0', window: true } satisfies Endpoint;
+    await writeFile(join(dir, ENDPOINT_FILE), JSON.stringify(dead));
+    const endpoint = await control.start();
+    expect(endpoint.token).not.toBe(dead.token);
+    expect(JSON.parse(await readFile(join(dir, ENDPOINT_FILE), 'utf8'))).toEqual(endpoint);
+  });
+
+  it('does not clear away what the next launcher has put there', async () => {
+    const endpoint = await control.start();
+    const next = { ...endpoint, token: 'e'.repeat(64), pid: 2 };
+    await writeFile(join(dir, ENDPOINT_FILE), JSON.stringify(next));
+    await control.stop();
+    expect(JSON.parse(await readFile(join(dir, ENDPOINT_FILE), 'utf8'))).toEqual(next);
+  });
+
+  it('starts although a lock was left by one that was killed halfway', async () => {
+    const { mkdir, utimes } = await import('node:fs/promises');
+    await mkdir(join(dir, 'control.lock'));
+    const old = new Date(Date.now() - 60_000);
+    await utimes(join(dir, 'control.lock'), old, old);
+    await control.start();
+    expect(await exists(join(dir, 'control.lock'))).toBe(false);
+  });
+});
+
+describe('making way for the window', () => {
+  let keeps: string[];
+  let background: Control;
+  let stopped: Promise<void> | undefined;
+  beforeEach(() => {
+    keeps = [];
+    stopped = undefined;
+    background = launcher(dir, {
+      window: false,
+      leave: async () => {
+        // As the launcher does it: it stops right after it has said that it will.
+        if (!keeps.length) setImmediate(() => (stopped = background.stop()));
+        return keeps;
+      },
+    });
+  });
+  afterEach(async () => {
+    await stopped;
+    await background.stop();
+  });
+
+  it('says that it has no window, in the file and when greeted', async () => {
+    expect((await background.start()).window).toBe(false);
+    const client = await Client.connect(dir);
+    expect(client.hello.window).toBe(false);
+    client.close();
+  });
+
+  it('stays while something is going on, and says what', async () => {
+    const endpoint = await background.start();
+    keeps = ['Petal Creek is running.'];
+    expect(await askToLeave(endpoint)).toEqual({ left: false, busy: ['Petal Creek is running.'] });
+    expect(await gone(endpoint, 100)).toBe(false);
+    const client = await Client.connect(dir);
+    expect(await client.request('echo', [1])).toEqual([1]);
+    client.close();
+  });
+
+  it('leaves when nothing is, so the next one can start on the same folder', async () => {
+    const endpoint = await background.start();
+    expect(await askToLeave(endpoint)).toEqual({ left: true, busy: [] });
+    expect(await gone(endpoint)).toBe(true);
+    await stopped;
+    expect(await exists(join(dir, ENDPOINT_FILE))).toBe(false);
+    expect((await control.start()).window).toBe(true);
+  });
+
+  it('counts as gone when it can no longer be reached', async () => {
+    const endpoint = await background.start();
+    await background.stop();
+    expect(await askToLeave(endpoint)).toEqual({ left: true, busy: [] });
+    expect(await gone(endpoint)).toBe(true);
+  });
+
+  it('is not something a launcher with a window does', async () => {
+    const endpoint = await control.start();
+    expect(await askToLeave(endpoint)).toEqual({ left: false, busy: ['There is no method called leave.'] });
+    expect(calls).toEqual([]);
+  });
+
+  it('is not done for a program that does not know the token', async () => {
+    const endpoint = await background.start();
+    expect((await askToLeave({ ...endpoint, token: 'f'.repeat(64) })).left).toBe(false);
+    expect(await gone(endpoint, 100)).toBe(false);
   });
 });
 
@@ -128,8 +248,8 @@ describe('saying hello', () => {
 
   it('tells a program that the launcher is not running when the file is left from another one', async () => {
     const { socket } = await control.start();
-    await writeFile(join(dir, ENDPOINT_FILE), JSON.stringify({ protocol: 1, socket, token: 'f'.repeat(64), pid: 1, version: '1.2.3' } satisfies Endpoint));
-    await expect(Client.connect(dir)).rejects.toMatchObject({ code: CODES.refused });
+    await writeFile(join(dir, ENDPOINT_FILE), JSON.stringify({ protocol: 1, socket, token: 'f'.repeat(64), pid: 1, version: '1.2.3', window: true } satisfies Endpoint));
+    await expect(Client.connect(dir)).rejects.toBeInstanceOf(NotRunning);
   });
 
   it('turns away a program that speaks another version of this', async () => {

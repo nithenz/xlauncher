@@ -3,43 +3,55 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { exists } from '../src/main/core/files';
+import { gameDir, listInstances } from '../src/main/core/instances';
+import { paths } from '../src/main/core/paths';
+import { Service, type Outside } from '../src/main/service';
+
 /** The person who cancels every dialog. What matters here is whether one was shown at all. */
-const dialog = vi.hoisted(() => ({
-  showMessageBox: vi.fn(async () => ({ response: 1 })),
-  showOpenDialog: vi.fn(async () => ({ filePaths: [] as string[] })),
-  showSaveDialog: vi.fn(async () => ({ filePath: '' })),
-}));
-const data = vi.hoisted(() => ({ dir: '' }));
-vi.mock('electron', () => ({
-  app: { getPath: () => data.dir, getVersion: () => '0.0.0', isPackaged: false },
-  dialog,
-  clipboard: {},
-  shell: {},
-  nativeImage: {},
-}));
-
-const { Service } = await import('../src/main/service');
-const { exists } = await import('../src/main/core/files');
-const { gameDir, listInstances } = await import('../src/main/core/instances');
-const { paths } = await import('../src/main/core/paths');
-
-const vault = { available: () => false, lock: (text: string) => text, unlock: (text: string) => text };
+const dialog = {
+  showMessageBox: vi.fn(async () => false),
+  showOpenDialog: vi.fn(async () => [] as string[]),
+  showSaveDialog: vi.fn(async () => undefined),
+};
 const dialogs = () => dialog.showMessageBox.mock.calls.length + dialog.showOpenDialog.mock.calls.length + dialog.showSaveDialog.mock.calls.length;
 const setup = { name: 'Petal Creek', scene: 'cherry', mc: '1.21.4', loader: 'vanilla', ram: 4 } as const;
 
-let service: InstanceType<typeof Service>;
+let service: Service;
+let data: string;
 let outside: string;
+let opened: string[];
+
+/** What the service is given to run in. Nothing of it is Electron's. */
+const around = (more: Partial<Outside> = {}): Outside => ({
+  dir: data,
+  version: '0.0.0',
+  clientId: '',
+  vault: { available: () => false, lock: (text) => text, unlock: (text) => text },
+  describe: async () => ({ label: '0.0.0 (test)', about: [['Version', '0.0.0']] }),
+  drawFace: async () => undefined,
+  emit: () => {},
+  settingsChanged: () => {},
+  activityChanged: () => {},
+  person: { names: false, ask: dialog.showMessageBox, pick: dialog.showOpenDialog, save: dialog.showSaveDialog },
+  open: async (path) => void opened.push(path),
+  reveal: async (path) => void opened.push(path),
+  browse: async (url) => void opened.push(url),
+  copy: async () => {},
+  ...more,
+});
 
 beforeEach(async () => {
-  data.dir = await mkdtemp(join(tmpdir(), 'xl-service-'));
+  data = await mkdtemp(join(tmpdir(), 'xl-service-'));
   outside = await mkdtemp(join(tmpdir(), 'xl-outside-'));
+  opened = [];
   vi.clearAllMocks();
-  service = new Service(() => {}, () => undefined, () => {}, () => {}, '', vault);
+  service = new Service(around());
   await service.start();
 });
 afterEach(async () => {
   await service.dispose();
-  await rm(data.dir, { recursive: true, force: true });
+  await rm(data, { recursive: true, force: true });
   await rm(outside, { recursive: true, force: true });
 });
 
@@ -126,6 +138,49 @@ describe('the window', () => {
     expect(await readdir(outside)).toEqual(['sodium.jar']);
     expect(await exists(join(gameDir(id), 'mods', 'sodium.jar'))).toBe(false);
     expect(paths.root).toBe(before);
+  });
+});
+
+describe('where it runs', () => {
+  it('is all it knows about the computer, so it runs without the desktop app', async () => {
+    const { id } = await service.program.createInstance(setup);
+    const snapshot = await service.program.snapshot();
+    expect(snapshot).toMatchObject({ version: '0.0.0 (test)', about: [['Version', '0.0.0']], gameDir: join(data, 'game') });
+    await service.program.openGameDir();
+    await service.program.openFolder(id, 'mods');
+    await service.program.openExternal('https://modrinth.com/mod/sodium');
+    expect(opened).toEqual([join(data, 'game'), join(gameDir(id), 'mods'), 'https://modrinth.com/mod/sodium']);
+    await expect(service.program.openExternal('https://example.com')).rejects.toThrow('not allowed');
+  });
+
+  it('gives the window what a program gets when there is no person to ask', async () => {
+    const alone = new Service(around({ person: undefined }));
+    await alone.start();
+    const { id } = await alone.api.createInstance(setup);
+    expect(await alone.api.deleteInstance(id)).toBe(true);
+    await expect(alone.api.importPack()).rejects.toThrow('That needs a path.');
+    expect(dialogs()).toBe(0);
+    await alone.dispose();
+  });
+
+  it('has nothing going on that stopping would cut off, until something is', async () => {
+    expect(service.activity()).toEqual([]);
+    const { id } = await service.program.createInstance(setup);
+    // Mojang doesn't answer here, so the launch fails in the end. Until it has, it counts.
+    let offline = false;
+    const asked: ((error: Error) => void)[] = [];
+    const down = () => new TypeError('fetch failed');
+    vi.stubGlobal('fetch', vi.fn(() => (offline ? Promise.reject(down()) : new Promise((_, fail) => asked.push(fail)))));
+    try {
+      void service.program.launch(id);
+      await vi.waitFor(() => expect(service.activity()).toEqual(['Petal Creek is starting.']));
+      offline = true;
+      for (const fail of asked) fail(down());
+      await vi.waitFor(() => expect(service.activity()).toEqual([]), { timeout: 15_000 });
+      expect((await service.program.snapshot()).sessions).toMatchObject([{ phase: 'ended', error: expect.stringContaining("Couldn't reach") }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

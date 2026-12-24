@@ -1,8 +1,9 @@
-import { basename, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Client, NotRunning } from './client';
 import { COMMON, OPTIONS, SECTIONS, UsageError, type Command, type Context, type Io, type OptionName } from './commands';
 import { dataDir } from './place';
+import { BACKGROUND_LOG } from './start';
 
 /** How a run ended, as the number the shell gets. */
 export const EXIT = { done: 0, failed: 1, usage: 2, notRunning: 3 } as const;
@@ -50,7 +51,8 @@ function optionLines(options: Partial<Record<OptionName, string>>): string[] {
 function help(version: string): string {
   const width = Math.max(...[...COMMANDS].map(([name, command]) => usage(name, command).length - 5));
   return [
-    `xlmc ${version} drives the XLauncher that is running on this computer.`,
+    `xlmc ${version} drives XLauncher on this computer. When the app isn't open, it runs the same launcher`,
+    'in the background, without a window, on the same data.',
     '',
     'Usage: xlmc <command> [options]',
     ...SECTIONS.flatMap(([title, commands]) => [
@@ -77,6 +79,33 @@ function commandHelp(name: string, command: Command): string {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** How long a launcher that was just started may take to answer. */
+const START_LIMIT = 30_000;
+
+/**
+ * Connects to the launcher that works on a data folder. When none does, one is started in the
+ * background, without a window, unless that isn't wanted.
+ */
+async function reach(dir: string, io: Io, mayStart: boolean): Promise<Client> {
+  try {
+    return await Client.connect(dir);
+  } catch (error) {
+    if (!(error instanceof NotRunning) || !mayStart || !io.start) throw error;
+  }
+  io.err("XLauncher isn't open, so xlmc runs it in the background, without a window.");
+  await io.start(dir);
+  for (const end = Date.now() + START_LIMIT; ;) {
+    try {
+      return await Client.connect(dir);
+    } catch (error) {
+      if (!(error instanceof NotRunning)) throw error;
+      if (Date.now() > end) throw new Error(`XLauncher didn't start in the background. ${join(dir, BACKGROUND_LOG)} may say why.`);
+    }
+    await pause(50);
+  }
+}
 
 /** Runs one command line, without the "xlmc" at its start. Resolves to how it ended. */
 export async function run(argv: string[], io: Io, version: string): Promise<number> {
@@ -102,7 +131,13 @@ export async function run(argv: string[], io: Io, version: string): Promise<numb
     if (stray) throw new UsageError(`--${stray} doesn't go with "xlmc ${found.name}".`);
     if (!fits(command, found.args)) throw new UsageError(`Usage: ${usage(found.name, command)}`);
 
-    client = await Client.connect(dataDir(options, io.env));
+    const dir = resolve(io.cwd, dataDir(options, io.env));
+    if (command.serves) {
+      if (!io.serve) throw new Error("This xlmc can't run the launcher itself.");
+      await io.serve(dir);
+      return EXIT.done;
+    }
+    client = await reach(dir, io, !options['no-start']);
     const context: Context = {
       client, api: client.api, args: found.args, options, io, failed: false,
       path: (typed) => resolve(io.cwd, typed),
@@ -113,9 +148,7 @@ export async function run(argv: string[], io: Io, version: string): Promise<numb
     return context.failed ? EXIT.failed : EXIT.done;
   } catch (error) {
     if (error instanceof NotRunning) {
-      // Only the installed app's own folder is a guess. Any other was asked for.
-      const hint = basename(error.dir) === 'XLauncher' ? ' A development build is found with --dev.' : '';
-      io.err(`xlmc: XLauncher isn't running. Open it and try again.\n      It was looked for in ${error.dir}.${hint}`);
+      io.err(`xlmc: XLauncher isn't running, and wasn't started.\n      It was looked for in ${error.dir}.`);
       return EXIT.notRunning;
     }
     io.err(`xlmc: ${message(error)}`);

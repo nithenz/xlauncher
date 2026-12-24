@@ -105,7 +105,9 @@ With `dev:remote`, `.env` belongs in the devcontainer. The ID is built into the 
 
 ## From the command line
 
-`xlmc` drives the launcher that is running on this computer. It is there for scripts, AI agents and other tools as much as for people, so every command can print its result as JSON.
+`xlmc` drives the launcher on this computer. It is there for scripts, AI agents and other tools as much as for people, so every command can print its result as JSON.
+
+It works the same whether the app is open or not. With the app open, it talks to the app. Without it, it runs the same launcher itself, in the background and without a window, on the same data. See [Without the app](#without-the-app).
 
 It needs Node 24 or newer and is built from this repository. The installed app doesn't come with it yet. `npm run build` builds it too:
 
@@ -113,13 +115,13 @@ It needs Node 24 or newer and is built from this repository. The installed app d
 npm run build:cli
 ```
 
-Then, with the launcher open:
+Then:
 
 ```bash
 node out/cli/xlmc.js --dev status
 ```
 
-`--dev` talks to a development build, which keeps its own data. Leave it out for the installed app.
+`--dev` works with the data of a development build, which is kept apart. Leave it out for the data of the installed app.
 
 | Command | What it does |
 | --- | --- |
@@ -136,11 +138,23 @@ node out/cli/xlmc.js --dev status
 
 - `--json` prints the result as JSON. What is going on in the meantime, and what went wrong, goes to the error output, so the two never mix.
 - Nothing is deleted without `--yes`.
-- It ends with 0 when it worked, 1 when it didn't, 2 when the command was put wrongly, and 3 when the launcher isn't running.
+- It ends with 0 when it worked, 1 when it didn't, and 2 when the command was put wrongly.
+
+### Without the app
+
+When XLauncher isn't open, the first command starts the launcher in the background and says so. There is no window, and nothing else is different: it is the same code on the same data folder, so what `xlmc` does is there when the app opens, and the other way round.
+
+- **It stops by itself** a minute after the last command, and not while a game is running or something is being installed. `XLMC_IDLE_SECONDS` changes the minute.
+- **It makes way for the app.** When XLauncher opens, the background launcher stops and the app carries on. If a game it started is still running, or an install isn't done, the app says so and waits until you try again.
+- **Only one launcher works on a data folder at a time**, so the two never write over each other.
+- **Accounts:** an account you signed in to in the window is kept in the computer's keychain, which only the app can read. Without the window it is listed, but games can't start with it. `xlmc account add` signs in without the window and keeps the sign-in in `accounts.json` in the data folder, which only you can read. The window can use that account too. Without an account, games run as a demo.
+- **Dialogs and folders:** nothing can ask you anything, as with any program. Commands that open a folder or a web page need a desktop to do it on.
+
+`xlmc serve` runs the same launcher in the terminal until you stop it with Ctrl+C, for a server or a container. `--no-start` only talks to a launcher that is running already, and ends with 3 when none is.
 
 ### Other programs
 
-`xlmc` is only one client. The launcher listens on a local socket (a named pipe on Windows) and writes `control.json` into its data folder for as long as it runs. That file holds the path of the socket and a token that changes at every start, and only you can read it. The messages are JSON-RPC 2.0, one to a line: say `hello` with the token, then call any method of `Api` in `src/shared/types.ts` by its name. `src/shared/control.ts` describes all of it.
+`xlmc` is only one client. The launcher listens on a local socket (a named pipe on Windows) and writes `control.json` into its data folder for as long as it runs: the app, or the launcher without a window. That file holds the path of the socket, a token that changes at every start and whether the launcher has a window, and only you can read it. The messages are JSON-RPC 2.0, one to a line: say `hello` with the token, then call any method of `Api` in `src/shared/types.ts` by its name. `src/shared/control.ts` describes all of it.
 
 A program is never asked anything. Where the window would show a file dialog, it gives the full path. What the window would ask about first, such as deleting an instance, just happens. The window is the other way round: it always gets the dialog, so it can only reach what you picked.
 
@@ -148,10 +162,10 @@ A program is never asked anything. Where the window would show a file dialog, it
 
 ```
 src/main/core/   Launcher logic without Electron: versions, downloads, Java, loaders, sign-in, mods
-src/main/        Window, menus, tray, the service the interface talks to and the socket other programs talk to
+src/main/        Window, menus and tray. Also the service the interface talks to and the socket other programs talk to, which need no Electron
 src/preload/     The bridge between the two
 src/renderer/    The interface
-src/cli/         xlmc, which runs in Node without Electron
+src/cli/         xlmc, which runs in Node without Electron, and what the launcher needs to run without a window
 src/shared/      Types every part uses, and the messages on the socket
 scripts/         The devcontainer server and its native client
 ```

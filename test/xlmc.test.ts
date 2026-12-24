@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import type { Io } from '../src/cli/commands';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,9 +22,11 @@ let answers: Record<string, (...args: never[]) => unknown>;
 let out: string[];
 let err: string[];
 
+/** What the next run can do besides talking: start a launcher in the background, or be one. */
+let able: Pick<Io, 'start' | 'serve'>;
 const xlmc = (...argv: string[]) => run(
   [...argv, '--data', dir],
-  { out: (text) => out.push(text), err: (text) => err.push(text), env: {}, cwd: resolve('/somewhere/else') },
+  { out: (text) => out.push(text), err: (text) => err.push(text), env: {}, cwd: resolve('/somewhere/else'), ...able },
   '9.9.9',
 );
 const session = (instanceId: string, more: Partial<Session>): Session => ({ instanceId, phase: 'launching', title: 'Getting ready', pct: 0, step: '', steps: [], ...more });
@@ -34,6 +37,7 @@ const emitSession = (s: Session) => {
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'xl-xlmc-'));
+  able = {};
   calls = [];
   out = [];
   err = [];
@@ -56,6 +60,7 @@ beforeEach(async () => {
   control = new Control({
     dir,
     version: '1.2.3',
+    window: true,
     methods: API_METHODS,
     events: EVENTS,
     call: async (method, args) => {
@@ -87,13 +92,79 @@ describe('finding the launcher', () => {
     expect(dataDir({ data: '/typed' }, { XLAUNCHER_DATA: '/env' }, 'linux', '/home/ada')).toBe('/typed');
   });
 
-  it('says so when no launcher is running, and where it looked', async () => {
+  it('says so when no launcher is running and it may not start one, and where it looked', async () => {
     await control.stop();
-    expect(await xlmc('instance', 'list')).toBe(EXIT.notRunning);
+    let started = 0;
+    able.start = () => void started++;
+    expect(await xlmc('instance', 'list', '--no-start')).toBe(EXIT.notRunning);
     expect(err.join('\n')).toContain("XLauncher isn't running");
     expect(err.join('\n')).toContain(dir);
-    expect(err.join('\n')).not.toContain('--dev');
     expect(out).toEqual([]);
+    expect(started).toBe(0);
+  });
+});
+
+describe('without the app', () => {
+  /** A launcher that comes up a moment after it was started, as a real one does. */
+  const comesUp = (window: boolean) => (folder: string) => {
+    expect(folder).toBe(dir);
+    control = new Control({
+      dir, version: '1.2.3', window, methods: API_METHODS, events: EVENTS,
+      call: async (method, args) => {
+        calls.push([method, ...args]);
+        return answers[method]?.(...(args as never[]));
+      },
+    });
+    setTimeout(() => void control.start(), 120);
+  };
+
+  it('starts the launcher in the background, says so, and then does what was asked', async () => {
+    await control.stop();
+    able.start = comesUp(false);
+    expect(await xlmc('instance', 'list', '--json')).toBe(EXIT.done);
+    expect(json()).toMatchObject([{ id: 'petal-creek-1a2b3c' }, { id: 'moss-000001' }, { id: 'moss-000002' }]);
+    expect(err).toEqual(["XLauncher isn't open, so xlmc runs it in the background, without a window."]);
+  });
+
+  it('starts nothing when a launcher is there already, and says in its status which one it is', async () => {
+    let started = 0;
+    able.start = () => void started++;
+    expect(await xlmc('status')).toBe(EXIT.done);
+    expect(out.join('\n')).toContain('as the desktop app');
+    await control.stop();
+    out = [];
+    able.start = comesUp(false);
+    expect(await xlmc('status')).toBe(EXIT.done);
+    expect(out.join('\n')).toContain('in the background, without its window');
+    out = [];
+    expect(await xlmc('status', '--json')).toBe(EXIT.done);
+    expect(json()).toMatchObject({ window: false, instances: 3 });
+    expect(started).toBe(0);
+    expect(err).toHaveLength(1);
+  });
+
+  it('is the launcher itself for "serve", on the folder it was given, and talks to nobody', async () => {
+    let served = '';
+    able.serve = async (folder) => void (served = folder);
+    able.start = () => {
+      throw new Error('"serve" starts nothing else.');
+    };
+    expect(await xlmc('serve')).toBe(EXIT.done);
+    expect(served).toBe(dir);
+    expect(calls).toEqual([]);
+    expect(await xlmc('serve', 'now')).toBe(EXIT.usage);
+  });
+
+  it('says where a sign-in is kept when there is no keychain to put it in', async () => {
+    await control.stop();
+    able.start = comesUp(false);
+    answers.startSignIn = () => {
+      setTimeout(() => control.emit('signIn', { state: 'done', name: 'mossbyte' }), 20);
+      return { code: 'F7K2-9QXD', url: 'https://www.microsoft.com/link', expiresAt: 0 };
+    };
+    expect(await xlmc('account', 'add')).toBe(EXIT.done);
+    expect(err.at(-1)).toBe('Open https://www.microsoft.com/link and enter the code F7K2-9QXD');
+    expect(out).toEqual([`Signed in as mossbyte.\nThe sign-in is kept in ${join(dir, 'accounts.json')}, which only you can read. The XLauncher window can use it too.`]);
   });
 });
 

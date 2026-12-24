@@ -4,6 +4,7 @@ import {
   type Api, type ContentItem, type ContentKind, type Instance, type InstancePatch, type Job, type LogLevel, type LogLine,
   type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type World, type WindowSize,
 } from '@shared/types';
+import { join } from 'node:path';
 import type { Client } from './client';
 import { duration, facts, table, when } from './format';
 
@@ -12,6 +13,7 @@ export const OPTIONS = {
   json: { type: 'boolean' },
   dev: { type: 'boolean' },
   data: { type: 'string' },
+  'no-start': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'V' },
   yes: { type: 'boolean', short: 'y' },
@@ -47,8 +49,9 @@ export type Options = { [K in OptionName]?: (typeof OPTIONS)[K]['type'] extends 
 /** What every command takes. A description that starts with <a word> is of an option that takes a value. */
 export const COMMON: Partial<Record<OptionName, string>> = {
   json: 'Print the result as JSON',
-  dev: 'Talk to a development build, which keeps its own data',
-  data: "<folder> Talk to the launcher that keeps its data here. XLAUNCHER_DATA does the same",
+  dev: 'Work with a development build, which keeps its own data',
+  data: "<folder> Work with the launcher that keeps its data here. XLAUNCHER_DATA does the same",
+  'no-start': "Only talk to a launcher that is running already, and end with 3 when none is",
   help: 'Show this',
   version: 'Show the version of xlmc',
 };
@@ -64,6 +67,10 @@ export interface Io {
   env: NodeJS.ProcessEnv;
   /** The folder that relative paths start in. */
   cwd: string;
+  /** Starts the launcher on a data folder in the background, without a window. Without this, only a running one is talked to. */
+  start?(dir: string): void | Promise<void>;
+  /** Runs the launcher on a data folder right here, without a window, until it is stopped. */
+  serve?(dir: string): Promise<void>;
 }
 
 export interface Context {
@@ -84,6 +91,8 @@ export interface Command<T = unknown> {
   args?: string;
   about: string;
   options?: Partial<Record<OptionName, string>>;
+  /** Set for the one command that is the launcher, where every other talks to it. */
+  serves?: true;
   run(c: Context): Promise<T>;
   /** The result in words. Without it, and always with --json, the result is printed as JSON. */
   show?(result: T, c: Context): string;
@@ -213,6 +222,8 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
         return {
           version: client.hello.version,
           build: s.version,
+          // One from before there was a launcher without a window doesn't say, and is the desktop app.
+          window: client.hello.window !== false,
           gameDir: s.gameDir,
           account: s.accounts.find((a) => a.active)?.name ?? null,
           instances: s.instances.length,
@@ -224,7 +235,9 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
       },
       show: (s) => [
         facts([
-          ['XLauncher', s.build], ['Game folder', s.gameDir], ['Signed in as', s.account ?? 'nobody, so games run as a demo'], ['Instances', s.instances],
+          ['XLauncher', s.build],
+          ['Runs', s.window ? 'as the desktop app' : 'in the background, without its window'],
+          ['Game folder', s.gameDir], ['Signed in as', s.account ?? 'nobody, so games run as a demo'], ['Instances', s.instances],
         ]),
         ...s.games.map((g) => (g.phase === 'running' ? `${g.name} is running.` : `${g.name} is starting: ${g.step}, ${g.pct}%.`)),
         ...s.jobs.map((j) => `${j.title} is being installed: ${j.pct}%${j.state === 'paused' ? ', paused while a game runs' : ''}.`),
@@ -251,6 +264,11 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
         return { [key]: (await api.snapshot()).settings[key as keyof Settings] };
       },
       show: showSettings,
+    }),
+    serve: command({
+      about: 'Runs the launcher right here, without a window, until it is stopped with Ctrl+C. Other commands do this by themselves when XLauncher is not open',
+      serves: true,
+      run: async () => undefined,
     }),
   }],
 
@@ -731,9 +749,10 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
         const outcome = await Promise.race([finished, client.closed.then(() => undefined)]);
         if (!outcome) throw new Error('XLauncher closed before the sign-in was done.');
         if (outcome.state !== 'done') throw new Error(outcome.state === 'failed' ? outcome.message : 'The sign-in was not finished.');
-        return { name: outcome.name };
+        // Without its window the launcher has no keychain, and says where the sign-in went instead.
+        return { name: outcome.name, keptIn: client.hello.window === false ? join(client.dir, 'accounts.json') : null };
       },
-      show: ({ name }) => `Signed in as ${name}.`,
+      show: ({ name, keptIn }) => `Signed in as ${name}.${keptIn ? `\nThe sign-in is kept in ${keptIn}, which only you can read. The XLauncher window can use it too.` : ''}`,
     }),
     'account use': command({
       args: '<account>',

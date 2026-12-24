@@ -6,7 +6,7 @@
  * are JSON-RPC 2.0, one to a line. A program says hello first:
  *
  *   → {"jsonrpc":"2.0","id":1,"method":"hello","params":{"token":"…"}}
- *   ← {"jsonrpc":"2.0","id":1,"result":{"name":"XLauncher","version":"0.1.0","protocol":1}}
+ *   ← {"jsonrpc":"2.0","id":1,"result":{"name":"XLauncher","version":"0.1.0","protocol":1,"window":true}}
  *
  * After that it can call every method of Api in types.ts by name, with the arguments as a list:
  *
@@ -21,6 +21,16 @@
  *
  * Nobody is asked anything on a program's behalf. Where the window would get a file dialog, a program
  * gives the full path. What the window would have to confirm, such as deleting an instance, just happens.
+ *
+ * One launcher at a time works on a data folder, and the endpoint file is how the next one finds it.
+ * It is the desktop app, or the same launcher without a window, which xlmc starts when the app isn't
+ * open. The app takes over from that one by asking it to leave:
+ *
+ *   → {"jsonrpc":"2.0","id":4,"method":"leave"}
+ *   ← {"jsonrpc":"2.0","id":4,"result":{"left":true,"busy":[]}}
+ *
+ * It stops then, unless something is going on that this would cut off. A launcher with a window
+ * doesn't know the method.
  */
 
 /**
@@ -41,6 +51,8 @@ export interface Endpoint {
   pid: number;
   /** The launcher's version. */
   version: string;
+  /** Whether it is the desktop app. If not, it is the launcher that xlmc runs without a window. */
+  window: boolean;
 }
 
 /** What "hello" answers with. */
@@ -48,11 +60,22 @@ export interface Hello {
   name: string;
   version: string;
   protocol: number;
+  /** As in Endpoint. A launcher from before there was one without a window doesn't say. */
+  window?: boolean;
+}
+
+/** What "leave" answers with. */
+export interface Leave {
+  /** Whether the launcher is stopping. Its endpoint file is gone when it has. */
+  left: boolean;
+  /** What is going on that kept it from stopping, a line for each, in words meant for a person. */
+  busy: string[];
 }
 
 /** The methods that aren't part of Api. */
 export const HELLO = 'hello';
 export const WATCH = 'watch';
+export const LEAVE = 'leave';
 /** The method of the messages that carry an event. */
 export const EVENT = 'event';
 
