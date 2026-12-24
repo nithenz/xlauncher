@@ -29,6 +29,15 @@ describe('a value for a setting', () => {
     expect(settingFits('ram', Number.NaN, 4)).toBe(false);
   });
 
+  it('has to look like the id of a model, where the setting is the model Studio asks', () => {
+    expect(settingFits('studioModel', 'claude-opus-5-6', 'claude-opus-5-6')).toBe(true);
+    expect(settingFits('studioModel', 'us.anthropic.claude-sonnet-5-6-v1:0', 'claude-opus-5-6')).toBe(true);
+    expect(settingFits('studioModel', '', 'claude-opus-5-6')).toBe(false);
+    expect(settingFits('studioModel', 'claude opus', 'claude-opus-5-6')).toBe(false);
+    expect(settingFits('studioModel', 'x'.repeat(200), 'claude-opus-5-6')).toBe(false);
+    expect(settingFits('studioModel', 56, 'claude-opus-5-6')).toBe(false);
+  });
+
   it('is not taken in by the names every object has', () => {
     expect(settingFits('constructor', 'x', 'y')).toBe(true);
     expect(settingFits('toString', 'x', undefined)).toBe(false);

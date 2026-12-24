@@ -94,6 +94,8 @@ export interface Settings {
   pauseDownloads: boolean;
   hideWhilePlaying: boolean;
   onboarded: boolean;
+  /** The Claude model that writes mods in Studio, by the id Anthropic gives it. */
+  studioModel: string;
 }
 
 export interface Account {
@@ -425,6 +427,106 @@ export interface StudioTest {
   log: LogLine[];
 }
 
+/** The Claude model Studio uses until another is picked in the settings. */
+export const STUDIO_MODEL = 'claude-opus-5-6';
+
+/** How much the AI thinks before it acts. More is slower and costs more, and isn't always better. */
+export const STUDIO_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type StudioEffort = (typeof STUDIO_EFFORTS)[number];
+
+/** What the launcher says about the player's Anthropic API key. Never the key itself: nothing gives that back. */
+export interface StudioKey {
+  set: boolean;
+  /** The end of the key, to tell one from another. */
+  hint?: string;
+  /** Where it is kept: encrypted with the system's keychain, or in a file only its owner can read where there is no keychain. */
+  kept?: 'keychain' | 'file';
+}
+
+/** What Anthropic said when asked whether the key works. */
+export interface StudioKeyCheck {
+  ok: boolean;
+  /** The model that was asked about. */
+  model: string;
+  /** Why not, in words meant for a person. */
+  problem?: string;
+}
+
+/** What the AI can do. It has no shell: this list is all of it. */
+export const STUDIO_TOOLS = [
+  'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'draw_texture', 'search_game', 'read_game', 'build', 'test_in_game',
+] as const;
+export type StudioTool = (typeof STUDIO_TOOLS)[number];
+
+/** One thing the AI did during a run, or something it remarked on the way. */
+export interface StudioStep {
+  id: string;
+  tool: StudioTool | 'note';
+  /** What it is doing, in a few words for a person. For a note, what it said. */
+  title: string;
+  state: 'running' | 'done' | 'failed';
+  /** What came of it, in a line. */
+  result?: string;
+  /** The file in the project it is about, with forward slashes. */
+  file?: string;
+  /** Set once a build is over, by itself or as the first part of a try. */
+  build?: StudioBuild;
+  /** Set once a try in the game is over. */
+  outcome?: StudioOutcome;
+  started: number;
+  ended?: number;
+}
+
+/** What a run has used of the player's Anthropic account so far, in tokens. */
+export interface StudioUsage {
+  /** How many times the model was asked. */
+  turns: number;
+  input: number;
+  output: number;
+  /** Input that was read from Anthropic's cache, at a fraction of the price. */
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** The AI working on one request for a project: it writes, builds, tries the mod in the game and fixes it until it is done. */
+export interface StudioRun {
+  id: string;
+  projectId: string;
+  /** What the player asked for. */
+  prompt: string;
+  /** The model that was asked. When Anthropic's own safeguards passed a request on to another model, the one that answered last. */
+  model: string;
+  state: 'running' | 'done' | 'failed' | 'stopped';
+  started: number;
+  ended?: number;
+  steps: StudioStep[];
+  /** What the AI said to the player. It grows while the run goes on. */
+  answer: string;
+  /** Why it failed or stopped, in words meant for a person. */
+  error?: string;
+  usage: StudioUsage;
+}
+
+export interface StudioRunOptions {
+  /** Another model than the one in the settings, for this run only. */
+  model?: string;
+  effort?: StudioEffort;
+}
+
+/** How a run is going. Every one names its run and project, so a listener can tell runs apart. */
+export type StudioRunEvent = { runId: string; projectId: string } & (
+  /** It started or ended: the whole run as it is now. */
+  | { type: 'run'; run: StudioRun }
+  /** A step started, or one that was sent before changed. */
+  | { type: 'step'; step: StudioStep }
+  /**
+   * Everything the AI has said so far in the answer it is giving right now. It takes the place of the text
+   * before it, and is empty again once that turned out to be a remark on the way, which then arrives as a step.
+   */
+  | { type: 'text'; text: string }
+  | { type: 'usage'; usage: StudioUsage }
+);
+
 export interface Snapshot {
   instances: Instance[];
   settings: Settings;
@@ -453,13 +555,15 @@ export interface Events {
   signIn: SignInEvent;
   /** Every Studio project, whenever one of them changes. */
   studio: StudioProject[];
+  /** How the AI is getting on with a Studio project. */
+  studioRun: StudioRunEvent;
   command: Command;
   gameDir: { path: string; label: string };
 }
 
 /** Written like this so that an event can't be added above and forgotten here. */
 const EVENT_NAMES: Record<keyof Events, true> = {
-  instances: true, settings: true, accounts: true, session: true, job: true, log: true, signIn: true, studio: true, command: true, gameDir: true,
+  instances: true, settings: true, accounts: true, session: true, job: true, log: true, signIn: true, studio: true, studioRun: true, command: true, gameDir: true,
 };
 export const EVENTS = Object.keys(EVENT_NAMES) as (keyof Events)[];
 
@@ -557,6 +661,23 @@ export interface Api {
    */
   testStudioProject(id: string, options?: { keep?: boolean; timeout?: number }): Promise<StudioTest>;
 
+  /** What is known about the player's Anthropic API key, which the AI in Studio works with. */
+  studioKey(): Promise<StudioKey>;
+  /** Keeps the key, in place of the one before. It is encrypted with the system's keychain where there is one. */
+  setStudioKey(key: string): Promise<StudioKey>;
+  clearStudioKey(): Promise<void>;
+  /** Asks Anthropic whether the key works and can use the model from the settings. It costs nothing. */
+  checkStudioKey(): Promise<StudioKeyCheck>;
+  /**
+   * Sets the AI to work on a project: it writes the mod's files, builds, tries the mod in the game, reads
+   * what went wrong and fixes it. Resolves as soon as it has started. How it goes arrives as studioRun events.
+   */
+  startStudioRun(id: string, prompt: string, options?: StudioRunOptions): Promise<StudioRun>;
+  /** Stops the AI on a project, and the game if it is trying the mod just then. What it wrote so far stays. */
+  stopStudioRun(id: string): Promise<void>;
+  /** The run that is going on for a project, or else its last one. Null when the AI never worked on it. */
+  studioRun(id: string): Promise<StudioRun | null>;
+
   runtimes(): Promise<Runtime[]>;
   /** The same list, after looking through this computer for Java. Without force, it only looks when the last time is JAVA_RECHECK ago. */
   findRuntimes(force?: boolean): Promise<Runtime[]>;
@@ -584,6 +705,7 @@ export const API_METHODS: (keyof Api)[] = [
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'project', 'installProject', 'installedProjects',
   'studioProjects', 'createStudioProject', 'deleteStudioProject', 'openStudioProject', 'buildStudioProject', 'testStudioProject',
+  'studioKey', 'setStudioKey', 'clearStudioKey', 'checkStudioKey', 'startStudioRun', 'stopStudioRun', 'studioRun',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];

@@ -27,6 +27,9 @@ function find(typed: string[]): { name: string; command: Command; args: string[]
   const [first = '', second, ...more] = typed;
   const group = Object.hasOwn(PLURALS, first) ? PLURALS[first]! : first;
   const rest = typed.slice(1);
+  // A few commands are three words, "studio key set", next to a shorter one, "studio key".
+  const three = more.length ? COMMANDS.get(`${group} ${second} ${more[0]}`) : undefined;
+  if (three) return { name: `${group} ${second} ${more[0]}`, command: three, args: more.slice(1) };
   const two = second === undefined ? undefined : COMMANDS.get(`${group} ${second}`);
   if (two) return { name: `${group} ${second}`, command: two, args: more };
   const one = COMMANDS.get(group);

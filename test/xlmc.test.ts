@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { dataDir } from '../src/cli/place';
 import { EXIT, run } from '../src/cli/run';
 import { Control } from '../src/main/control';
-import { API_METHODS, EVENTS, type Instance, type LogLine, type Session, type Settings } from '../src/shared/types';
+import { API_METHODS, EVENTS, type Instance, type LogLine, type Session, type Settings, type StudioRun, type StudioRunEvent, type StudioStep } from '../src/shared/types';
 
 const instance = (id: string, name: string, more: Partial<Instance> = {}): Instance => ({
   id, name, scene: 'meadow', mc: '1.21.4', loader: 'fabric', ram: 4, java: 'auto', window: 'default', jvmArgs: '', gameArgs: '', created: 1, playtime: 0, ...more,
@@ -23,7 +23,7 @@ let out: string[];
 let err: string[];
 
 /** What the next run can do besides talking: start a launcher in the background, or be one. */
-let able: Pick<Io, 'start' | 'serve'>;
+let able: Pick<Io, 'start' | 'serve' | 'secret' | 'interrupted'>;
 const xlmc = (...argv: string[]) => run(
   [...argv, '--data', dir],
   { out: (text) => out.push(text), err: (text) => err.push(text), env: {}, cwd: resolve('/somewhere/else'), ...able },
@@ -345,6 +345,206 @@ describe('studio', () => {
     expect(await xlmc('studio', 'delete', 'Ruby Mod', '--yes')).toBe(EXIT.done);
     expect(called('deleteStudioProject')).toEqual([['ruby-mod-1a2b3c']]);
     expect(out).toEqual(['Deleted Ruby Mod.']);
+  });
+});
+
+describe('the AI in studio', () => {
+  const project = { id: 'ruby-mod-1a2b3c', name: 'Ruby Mod', kind: 'mod', modId: 'ruby_mod', instanceId: 'petal-creek-1a2b3c', created: 1, folder: '/games/studio/ruby-mod-1a2b3c' };
+  const KEY = 'sk-ant-api03-not-a-real-key-0123456789abcd';
+  const running: StudioRun = {
+    id: 'run-1', projectId: project.id, prompt: 'Add a ruby item.', model: 'claude-opus-5-6', state: 'running', started: 1_000, steps: [], answer: '',
+    usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  const step = (id: string, tool: StudioStep['tool'], title: string, state: StudioStep['state'], result?: string): StudioStep => ({ id, tool, title, state, result, started: 1_000 });
+  const steps = [
+    step('s1', 'write_file', 'Writing src/main/java/studio/ruby_mod/Ruby.java', 'done', '12 lines'),
+    step('s2', 'note', 'The item needs a model too.', 'done'),
+    step('s3', 'build', 'Building the mod', 'failed', '1 mistake'),
+    step('s4', 'test_in_game', 'Trying the mod in the game', 'done', 'The mod loaded'),
+  ];
+  const done: StudioRun = {
+    ...running, state: 'done', ended: 64_000, steps, answer: 'There is a ruby now. Find it in the Ingredients tab.',
+    usage: { turns: 6, input: 1200, output: 3400, cacheRead: 50_000, cacheWrite: 800 },
+  };
+  /** How a run reaches whoever listens: every step as it starts and as it ends, then the last word. */
+  const happens = (last: StudioRun, other = false) => {
+    const tell = (event: object, runId = last.id) => control.emit('studioRun', { runId, projectId: project.id, ...event } as StudioRunEvent);
+    // Another run's events, and another project's, aren't this command's to print.
+    if (other) tell({ type: 'step', step: step('s9', 'build', 'Building something else', 'running') }, 'run-0');
+    control.emit('studioRun', { runId: last.id, projectId: 'another-project', type: 'run', run: { ...last, state: 'failed' } });
+    tell({ type: 'run', run: running });
+    for (const each of last.steps) {
+      if (each.tool !== 'note') tell({ type: 'step', step: { ...each, state: 'running', result: undefined } });
+      tell({ type: 'step', step: each });
+    }
+    tell({ type: 'text', text: last.answer });
+    tell({ type: 'usage', usage: last.usage });
+    tell({ type: 'run', run: last });
+  };
+  beforeEach(() => {
+    answers.studioProjects = () => [project];
+  });
+
+  it('takes the key without showing it or having it in the command, and never prints it', async () => {
+    answers.studioKey = () => ({ set: false });
+    expect(await xlmc('studio', 'key')).toBe(EXIT.done);
+    expect(out).toEqual(['There is no Anthropic API key yet. "xlmc studio key set" adds one.']);
+
+    out = [];
+    expect(await xlmc('studio', 'key', 'set')).toBe(EXIT.failed);
+    expect(err.at(-1)).toContain("can't ask for a key");
+    expect(await xlmc('studio', 'key', 'set', KEY)).toBe(EXIT.usage);
+    const asked: string[] = [];
+    able.secret = async (question) => (asked.push(question), '');
+    expect(await xlmc('studio', 'key', 'set')).toBe(EXIT.usage);
+    expect(called('setStudioKey')).toEqual([]);
+
+    able.secret = async (question) => (asked.push(question), KEY);
+    answers.setStudioKey = () => ({ set: true, hint: '…abcd', kept: 'file' });
+    expect(await xlmc('studio', 'key', 'set')).toBe(EXIT.done);
+    expect(asked).toEqual(['Anthropic API key: ', 'Anthropic API key: ']);
+    expect(called('setStudioKey')).toEqual([[KEY]]);
+    expect(out).toEqual(['There is a key, ending in …abcd. It is kept in a file that only you can read.']);
+    expect([...out, ...err].join('\n')).not.toContain(KEY);
+
+    out = [];
+    answers.studioKey = () => ({ set: true, hint: '…abcd', kept: 'keychain' });
+    expect(await xlmc('studio', 'key', '--json')).toBe(EXIT.done);
+    expect(json()).toEqual({ set: true, hint: '…abcd', kept: 'keychain' });
+  });
+
+  it('asks Anthropic whether the key works, and removes it', async () => {
+    answers.checkStudioKey = () => ({ ok: true, model: 'claude-opus-5-6' });
+    expect(await xlmc('studio', 'key', 'check')).toBe(EXIT.done);
+    expect(out).toEqual(['The key works, and claude-opus-5-6 is there.']);
+    out = [];
+    answers.checkStudioKey = () => ({ ok: false, model: 'claude-opus-5-6', problem: "Anthropic didn't accept the API key." });
+    expect(await xlmc('studio', 'key', 'check')).toBe(EXIT.failed);
+    expect(out).toEqual(["Anthropic didn't accept the API key."]);
+    out = [];
+    expect(await xlmc('studio', 'key', 'remove')).toBe(EXIT.done);
+    expect(called('clearStudioKey')).toEqual([[]]);
+    expect(out).toEqual(['The key is gone from this computer.']);
+  });
+
+  it('has the AI make something, says what it is doing, and ends with what it said', async () => {
+    answers.startStudioRun = () => {
+      // The first of it is on its way before the answer to "start" is.
+      happens(done, true);
+      return running;
+    };
+    expect(await xlmc('studio', 'ask', 'ruby mod', 'Add', 'a ruby', 'item.', '--effort', 'HIGH', '--model', 'claude-sonnet-5-6')).toBe(EXIT.done);
+    expect(called('startStudioRun')).toEqual([['ruby-mod-1a2b3c', 'Add a ruby item.', { model: 'claude-sonnet-5-6', effort: 'high' }]]);
+    expect(err).toEqual([
+      'claude-opus-5-6 is working on Ruby Mod. Ctrl+C stops it.',
+      'Writing src/main/java/studio/ruby_mod/Ruby.java',
+      '· The item needs a model too.',
+      'Building the mod',
+      '  1 mistake',
+      'Trying the mod in the game',
+      '  The mod loaded',
+    ]);
+    expect(out).toEqual([[
+      'There is a ruby now. Find it in the Ingredients tab.',
+      '',
+      'Done. claude-opus-5-6, 63 s. The model was asked 6 times: 52,000 tokens in, 50,000 of them from the cache, and 3,400 out.',
+    ].join('\n')]);
+
+    out = [];
+    answers.startStudioRun = () => (setTimeout(() => happens(done), 20), running);
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby item.', '--json')).toBe(EXIT.done);
+    expect(json()).toEqual(done);
+    expect(called('startStudioRun').at(-1)).toEqual(['ruby-mod-1a2b3c', 'Add a ruby item.', {}]);
+  });
+
+  it('ends as failed when the AI did not get there, and says why', async () => {
+    const failed: StudioRun = { ...done, state: 'failed', answer: '', error: 'This API key has reached its limit for now. Wait a minute, then ask again.' };
+    answers.startStudioRun = () => (setTimeout(() => happens(failed), 20), running);
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby item.')).toBe(EXIT.failed);
+    expect(out[0]!.split('\n')).toEqual([
+      'This API key has reached its limit for now. Wait a minute, then ask again.',
+      expect.stringContaining("It didn't work out. claude-opus-5-6"),
+    ]);
+
+    answers.startStudioRun = () => {
+      throw new Error('Studio needs an Anthropic API key before the AI can work. Add one first.');
+    };
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby item.')).toBe(EXIT.failed);
+    expect(err.at(-1)).toBe('xlmc: Studio needs an Anthropic API key before the AI can work. Add one first.');
+    expect(await xlmc('studio', 'ask', 'Ruby Mod')).toBe(EXIT.usage);
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby.', '--effort', 'enormous')).toBe(EXIT.usage);
+    expect(await xlmc('studio', 'ask', 'No Such Mod', 'Add a ruby.')).toBe(EXIT.failed);
+  });
+
+  it('stops the AI on Ctrl+C, and waits to hear that it stopped', async () => {
+    const stopped: StudioRun = { ...running, state: 'stopped', ended: 9_000, error: 'Stopped before it was done. What was made so far is in the project.' };
+    let press = () => {};
+    let off = 0;
+    able.interrupted = (listener) => ((press = listener), () => void off++);
+    answers.startStudioRun = () => (setTimeout(() => press(), 20), running);
+    answers.stopStudioRun = () => void setTimeout(() => happens(stopped), 20);
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby item.')).toBe(EXIT.failed);
+    expect(called('stopStudioRun')).toEqual([['ruby-mod-1a2b3c']]);
+    expect(err).toContain('Stopping it.');
+    expect(out[0]).toContain('Stopped before it was done.');
+    expect(out[0]).toContain('It was stopped.');
+    expect(off).toBe(1);
+  });
+
+  it('comes back at once when asked to, and shows later how it went', async () => {
+    answers.startStudioRun = () => running;
+    expect(await xlmc('studio', 'ask', 'Ruby Mod', 'Add a ruby item.', '--no-wait')).toBe(EXIT.done);
+    expect(out).toEqual(['claude-opus-5-6 started on it. "xlmc studio answer" shows how it is getting on.']);
+    expect(err).toEqual([]);
+
+    out = [];
+    answers.studioRun = () => done;
+    expect(await xlmc('studio', 'answer', 'Ruby Mod')).toBe(EXIT.done);
+    expect(out[0]!.split('\n')).toEqual([
+      expect.stringMatching(/^Asked \d{4}-\d\d-\d\d \d\d:\d\d: Add a ruby item\.$/),
+      'Writing src/main/java/studio/ruby_mod/Ruby.java',
+      '· The item needs a model too.',
+      'Building the mod',
+      '  1 mistake',
+      'Trying the mod in the game',
+      '  The mod loaded',
+      '',
+      'There is a ruby now. Find it in the Ingredients tab.',
+      '',
+      expect.stringContaining('Done. claude-opus-5-6, 63 s.'),
+    ]);
+    out = [];
+    expect(await xlmc('studio', 'answer', 'Ruby Mod', '--json')).toBe(EXIT.done);
+    expect(json()).toEqual({ name: 'Ruby Mod', run: done });
+
+    out = [];
+    answers.studioRun = () => null;
+    expect(await xlmc('studio', 'answer', 'Ruby Mod')).toBe(EXIT.done);
+    expect(out).toEqual(['The AI hasn\'t been asked for anything in Ruby Mod yet. "xlmc studio ask" does that.']);
+  });
+
+  it('stops the AI that is working on a project, when one is', async () => {
+    answers.studioRun = () => done;
+    expect(await xlmc('studio', 'stop', 'Ruby Mod')).toBe(EXIT.done);
+    expect(called('stopStudioRun')).toEqual([]);
+    expect(out).toEqual(["The AI isn't working on Ruby Mod."]);
+    out = [];
+    answers.studioRun = () => running;
+    expect(await xlmc('studio', 'stop', 'Ruby Mod')).toBe(EXIT.done);
+    expect(called('stopStudioRun')).toEqual([['ruby-mod-1a2b3c']]);
+    expect(out).toEqual(['Stopped the AI that was working on Ruby Mod.']);
+  });
+
+  it('is in the help, three words and all', async () => {
+    expect(await xlmc('--help')).toBe(EXIT.done);
+    for (const line of ['studio key ', 'studio key set', 'studio key check', 'studio key remove', 'studio ask <project> <request>...', 'studio answer <project>', 'studio stop <project>']) {
+      expect(out[0]).toContain(`  ${line}`);
+    }
+    out = [];
+    expect(await xlmc('studio', 'key', 'set', '--help')).toBe(EXIT.done);
+    expect(out[0]).toContain('Usage: xlmc studio key set');
+    expect(out[0]).toContain("stays out of the shell's history");
+    expect(called('setStudioKey')).toEqual([]);
   });
 });
 

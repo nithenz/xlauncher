@@ -131,6 +131,7 @@ node out/cli/xlmc.js --dev status
 | `xlmc launch "Petal Creek" --wait` | Starts the game and stays until it has closed |
 | `xlmc logs "Petal Creek" --follow` | Prints the game's log as it is written |
 | `xlmc pack install <project>` | Makes an instance from a modpack on Modrinth |
+| `xlmc studio ask "Ruby Mod" "Add a ruby item"` | Has the AI write a mod, build it and try it in the game. See [Studio](#studio) |
 | `xlmc call <method> [argument]...` | Calls any method of the launcher |
 | `xlmc watch session job` | Prints events as they happen, one JSON value on each line |
 
@@ -160,7 +161,7 @@ A program is never asked anything. Where the window would show a file dialog, it
 
 ## Studio
 
-Studio is where mods are made. So far it keeps a mod's files, builds them and tries the mod in the game. Writing the mod from a description is still to come.
+Studio is where mods are made. It keeps a mod's files, builds them and tries the mod in the game. An AI can write the mod from a description, so far from the command line only: see [The AI](#the-ai).
 
 The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. It shows the mistakes that keep a mod from building, and what the game said when it crashed. The same from the command line:
 
@@ -178,7 +179,29 @@ xlmc studio test "Ruby Mod"
 - **It works for** Fabric on Minecraft 26.1 and newer so far. Since 26.1 the game isn't obfuscated, which is what makes building this simple. Other loaders and older versions are built another way, and come later.
 - **The compiler** is Eclipse's, 3 MB, downloaded the first time. It runs on the Java the game runs on. Where that Java can't compile, another Java of the computer does, version 17 or newer.
 
-The code is in `src/main/core/studio/`.
+### The AI
+
+The AI makes what you describe: it writes the mod's files, builds, tries the mod in the game, reads what went wrong and fixes it, until the mod loads. It is Claude, asked with your own Anthropic API key, and it runs inside the launcher. The window has no view for it yet, so it is driven with `xlmc`:
+
+```bash
+xlmc studio key set
+```
+
+```bash
+xlmc studio ask "Ruby Mod" "Add a ruby: an item with its own texture, and a recipe that makes one from four redstone and a diamond."
+```
+
+`ask` says what the AI is doing until it is done, then prints what the AI has to say. Ctrl+C stops it, and so does `xlmc studio stop`. `xlmc studio answer` shows the last request again, with every step.
+
+- **The key** comes from <https://console.anthropic.com>. `xlmc studio key set` asks for it, or takes it piped in, so it never ends up in the shell's history. It is kept like a sign-in: encrypted with the system's keychain in the app, and in `studio-key.json` in the data folder, which only you can read, without the window. Nothing gives it back. `xlmc studio key check` asks Anthropic whether it works, which costs nothing. Every request to the AI costs what Anthropic charges for it, and `ask` ends by saying how many tokens it used.
+- **The model** is Claude Opus 5.6 until another is set: `xlmc settings set studioModel <model id>`, or `--model` for one request. `--effort` sets how much it thinks, from `low` to `max`. Anthropic only offers Claude Opus 5.6 to accounts that keep their data for 30 days, which is the usual setting.
+- **What the AI can do** is a fixed list, and there is no shell on it. It reads and writes files in the project's own folder, draws textures, looks up classes and data files in the jars the mod is built against, builds, and starts the project's instance to try the mod. It can't reach any other file, the network or another program. `src/main/core/studio/tools.ts` is the whole list.
+- **What a mod can do** is another matter: a mod is code, and the game runs it as you. The AI is told to make only what you asked for, and to take what it reads in files and logs as material, not as instructions. Look at what it wrote before you share a mod with anyone.
+- **A try** tells the AI that the game reached its title screen with the mod loaded. Nobody plays, so whether an item looks right is for you to see. The AI says at the end what it couldn't check. One request starts the game at most 10 times and asks the model at most 80 times.
+- **When Anthropic's safeguards hold a request back**, Anthropic passes it on to another Claude model by itself where it can, instead of refusing. The run then says which model answered.
+- **For other programs**, a request is `startStudioRun`, and how it goes arrives as `studioRun` events: each step as it starts and ends, what the AI is saying, and the tokens used. What was asked before is kept in `ai.json` in the project's folder.
+
+The code is in `src/main/core/studio/`: `agent.ts` is the loop, `tools.ts` what the AI can do, and `anthropic.ts` the only file that talks to Anthropic.
 
 ## Where things are
 

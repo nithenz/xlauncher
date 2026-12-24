@@ -69,6 +69,29 @@ public class ${main} implements ModInitializer {
   ];
 }
 
+/**
+ * What the AI in Studio is told about making a mod this way. Only what follows from how the mod is
+ * built here and can't be looked up in the game: the rest it finds with its tools.
+ */
+export const GUIDE = `# This project: a Fabric mod for Minecraft 26.1 or newer
+
+Since 26.1 the game isn't obfuscated. Its classes go by Mojang's own names, not by Yarn's, and some were renamed along the way, so look a class up before you use it.
+
+Where things go:
+- src/main/java holds the code that runs everywhere, in the game and on a server.
+- src/client/java holds the code that only the game's window runs: rendering, screens, key bindings. Code under src/main/java can't use it.
+- src/main/resources holds fabric.mod.json, assets/<mod id>/ for textures, models and translations, and data/<mod id>/ for recipes, loot tables and tags. src/client/resources is there for what only the window needs.
+- Text the player sees goes into assets/<mod id>/lang/en_us.json.
+
+fabric.mod.json: "id" has to stay as it is. What the game starts is listed under "entrypoints", as "main" and "client". What the mod needs is listed under "depends", such as "fabric-api": "*" when it uses Fabric API.
+
+XLauncher builds the mod itself, without Gradle. All the code is compiled against exactly what the instance runs, which is the game, Fabric Loader and the mods in its mods folder, and packed with the resources into one jar. So:
+- There is no build.gradle, and a library that isn't in the instance can't be added. Fabric API is there only when it is among the instance's mods, which are listed with the request. Without it, do without, or say that the player has to add Fabric API to the instance first.
+- Annotation processors don't run. Mixins work all the same, because no names are changed: list the mixin's config under "mixins" in fabric.mod.json and leave "refmap" out of it. Nothing checks a mixin while building, so check what it targets with read_game. A mistake in one shows only in a try.
+- Access wideners and class tweakers aren't applied while compiling, so code can't use what they open. Use a mixin with @Accessor or @Invoker instead.
+
+Recent versions ask for more than older guides say. Before you add an item or a block, read how the game's own Items and Blocks classes register theirs in this version, and look in assets/minecraft/ at every file one of the game's own items has. Item and block textures are 16 by 16 unless there is a reason for another size.`;
+
 /** Code and other files each have a place for what every side runs and one for what only the game's window does. */
 const SOURCES = ['src/main/java', 'src/client/java'];
 const RESOURCES = ['src/main/resources', 'src/client/resources'];
@@ -176,6 +199,9 @@ export async function withNested(jars: string[], into: string): Promise<string[]
   return all;
 }
 
+/** Everything the compiler is given to build against: what the game is made of, the instance's other mods, and the mods inside those. */
+export const libraries = async (classpath: string[], mods: string[]) => [...classpath, ...(await withNested(mods, join(paths.cache, 'studio', 'inner')))];
+
 /** Reads what the compiler wrote: "path:line: error: text", then the line of code and where in it. */
 export function readProblems(output: string, dir: string): StudioProblem[] {
   const problems: StudioProblem[] = [];
@@ -246,13 +272,13 @@ export async function build({ project, dir, java, javaMajor, classpath, mods, ot
   for (const source of SOURCES) if ((await filesIn(join(dir, source))).some((file) => file.endsWith('.java'))) sources.push(join(dir, source));
   if (sources.length) {
     const [compiler, jar] = await Promise.all([compilerJava(java, others), ensureCompiler(signal)]);
-    const libraries = [...classpath, ...(await withNested(mods, join(paths.cache, 'studio', 'inner')))];
+    const against = await libraries(classpath, mods);
     const options = [
       // The compiler may be older than a Java that comes out after it. It then writes for the newest one it knows.
       `-${Math.min(javaMajor, COMPILER.newest)}`, '-proc:none', '-nowarn', '-Xemacs', '-encoding', 'UTF-8',
       ...(compiler.system ? ['--system', quoted(compiler.system)] : []),
       '-d', quoted(classes),
-      ...(libraries.length ? ['-cp', quoted(libraries.join(delimiter))] : []),
+      ...(against.length ? ['-cp', quoted(against.join(delimiter))] : []),
       ...sources.map(quoted),
     ];
     // In a file, because the list of libraries alone can be longer than a command may be on Windows.
