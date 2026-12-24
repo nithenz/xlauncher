@@ -1,11 +1,16 @@
-import type { Instance, Runtime } from '@shared/types';
+import { timeOfDay } from '@shared/dates';
+import type { DateStyle, Instance, Runtime } from '@shared/types';
 import { LOADER_NAMES } from '@shared/types';
 
 const DAY = 86_400_000;
 const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-const part = (ms: number, options: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString('en-GB', options);
 
-/** "Today", "Yesterday", "Friday", "9 December", "9 December 2025" */
+let dates: DateStyle = { locale: 'en-US', hour12: true };
+/** Sets how dates are written from now on. It comes from the system, before anything is shown. */
+export const setDates = (style: DateStyle) => void (dates = style);
+const part = (ms: number, options: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString(dates.locale, options);
+
+/** "Today", "Yesterday", "Friday", "December 9", "December 9, 2025". Or "9 December", where the day comes first. */
 export function day(ms: number): string {
   const days = Math.round((midnight(Date.now()) - midnight(ms)) / DAY);
   if (days <= 0) return 'Today';
@@ -19,8 +24,7 @@ export function day(ms: number): string {
 export const dayInline = (ms: number) => day(ms).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase());
 
 export function dayTime(ms: number): string {
-  const time = new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return day(ms) === 'Today' ? `Today, ${time}` : day(ms);
+  return day(ms) === 'Today' ? `Today, ${timeOfDay(ms, dates)}` : day(ms);
 }
 
 const two = (n: number) => String(n).padStart(2, '0');

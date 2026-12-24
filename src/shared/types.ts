@@ -363,6 +363,13 @@ export interface Job {
   error?: string;
 }
 
+/** How this computer writes dates and times. */
+export interface DateStyle {
+  /** Whether it is "December 9" or "9 December". */
+  locale: 'en-US' | 'en-GB';
+  hour12: boolean;
+}
+
 export interface Snapshot {
   instances: Instance[];
   settings: Settings;
@@ -375,6 +382,7 @@ export interface Snapshot {
   platform: NodeJS.Platform;
   arch: string;
   totalMemory: number;
+  dates: DateStyle;
   /** The version as shown in the app, with the commit when it isn't a tagged release. */
   version: string;
   /** Label and value pairs for the About window: whatever helps to look into a problem. */
