@@ -2,7 +2,8 @@ import { CHOICES, settingFits } from '@shared/settings';
 import {
   EVENTS, LOADER_NAMES, LOADERS, SCENES, WINDOW_SIZE,
   type Api, type ContentItem, type ContentKind, type Instance, type InstancePatch, type Job, type LogLevel, type LogLine,
-  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type World, type WindowSize,
+  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type StudioBuild, type StudioOutcome, type StudioProject,
+  type World, type WindowSize,
 } from '@shared/types';
 import { join } from 'node:path';
 import type { Client } from './client';
@@ -14,6 +15,9 @@ export const OPTIONS = {
   dev: { type: 'boolean' },
   data: { type: 'string' },
   'no-start': { type: 'boolean' },
+  instance: { type: 'string' },
+  keep: { type: 'boolean' },
+  timeout: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'V' },
   yes: { type: 'boolean', short: 'y' },
@@ -135,6 +139,9 @@ function pick<T>(all: T[], typed: string, idOf: (item: T) => string, nameOf: (it
 const findInstance = async (api: Api, typed: string): Promise<Instance> =>
   pick((await api.snapshot()).instances, typed, (i) => i.id, (i) => i.name, 'instance', 'instance list');
 
+const findProject = async (api: Api, typed: string): Promise<StudioProject> =>
+  pick(await api.studioProjects(), typed, (p) => p.id, (p) => p.name, 'Studio project', 'studio list');
+
 const findWorld = async (api: Api, instance: Instance, typed: string): Promise<World> =>
   pick((await api.worlds(instance.id)).worlds, typed, (w) => w.id, (w) => w.name, 'world', `world list ${instance.id}`);
 
@@ -174,6 +181,26 @@ async function reportJobs({ client, io }: Context, ours: (job: Job) => boolean):
     said.set(id, Math.max(quarter, said.get(id) ?? 0));
   });
 }
+
+const builtText = (project: StudioProject) => (project.built ? `${when(project.built.at)}, ${project.built.ok ? 'worked' : "didn't build"}` : undefined);
+
+/** How a build went, with what the compiler found. */
+function buildText(name: string, build: StudioBuild): string {
+  const found = build.problems.map((p) => `${p.file || name}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`);
+  const mistakes = build.problems.filter((p) => p.error).length;
+  const summary = build.ok
+    ? `Built ${name} in ${build.seconds} s and put ${build.file} into its instance.`
+    : `${name} didn't build: ${mistakes} ${mistakes === 1 ? 'mistake' : 'mistakes'}.`;
+  return [...found, summary].join('\n');
+}
+
+const OUTCOMES: Record<StudioOutcome, (name: string) => string> = {
+  loaded: (name) => `${name} loaded: the game got to its title screen with the mod in it.`,
+  crashed: (name) => `The game crashed with ${name} in it.`,
+  ignored: (name) => `The game started, but without ${name}: it didn't take the file for a mod.`,
+  closed: (name) => `The game closed before it said whether ${name} loaded.`,
+  timeout: (name) => `The game didn't say in time whether ${name} loaded.`,
+};
 
 const logText = (line: LogLine) => `${line.time} ${line.level.padEnd(5)} ${line.text}`;
 
@@ -725,6 +752,94 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
         return { removed: id };
       },
       show: ({ removed }) => `Removed ${removed}.`,
+    }),
+  }],
+
+  ['Studio', {
+    'studio list': command({
+      about: 'Lists the mods that are being made in Studio, the newest first',
+      run: async ({ api }) => {
+        const [projects, { instances }] = await Promise.all([api.studioProjects(), api.snapshot()]);
+        return projects.map((p) => ({ ...p, instance: instances.find((i) => i.id === p.instanceId)?.name ?? null }));
+      },
+      show: (projects) => (projects.length
+        ? table(['ID', 'NAME', 'FOR', 'LAST BUILD'], projects.map((p) => [p.id, p.name, p.instance ?? 'an instance that is gone', builtText(p)]))
+        : 'Nothing is being made yet. "xlmc studio new" starts a mod.'),
+    }),
+    'studio new': command({
+      args: '<name>',
+      about: 'Starts a mod for an instance. It does nothing yet, but builds and loads',
+      options: { instance: '<instance> The instance to build it for and try it in. It has to use Fabric, on Minecraft 26.1 or newer' },
+      run: async ({ api, args: [name = ''], options }) => {
+        if (!options.instance) throw new UsageError('Say which instance it is for with --instance.');
+        const instance = await findInstance(api, options.instance);
+        return { ...(await api.createStudioProject({ name, instanceId: instance.id })), instance: instance.name };
+      },
+      show: (p) => `Started ${p.name} (${p.id}) for ${p.instance}.\nIts files are in ${p.folder}`,
+    }),
+    'studio show': command({
+      args: '<project>',
+      about: 'Shows one project and where its files are',
+      run: async ({ api, args: [typed = ''] }) => {
+        const project = await findProject(api, typed);
+        const instance = (await api.snapshot()).instances.find((i) => i.id === project.instanceId);
+        return { ...project, instance: instance?.name ?? null, mc: instance?.mc ?? null };
+      },
+      show: (p) => facts([
+        ['Name', p.name], ['ID', p.id], ['Mod ID', p.modId],
+        ['For', p.instance ? `${p.instance}, Minecraft ${p.mc}` : 'an instance that is gone'],
+        ['Last build', builtText(p)], ['Files', p.folder],
+      ]),
+    }),
+    'studio build': command({
+      args: '<project>',
+      about: 'Builds a mod and puts it into its instance',
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        await reportJobs(c, (job) => job.title === `Building ${project.name}`);
+        const build = await c.api.buildStudioProject(project.id);
+        if (!build.ok) c.failed = true;
+        return { project: project.id, name: project.name, ...build };
+      },
+      show: (b) => buildText(b.name, b),
+    }),
+    'studio test': command({
+      args: '<project>',
+      about: 'Builds a mod, starts its instance and waits for the game to say whether the mod loaded. The game is closed again after that',
+      options: {
+        keep: 'Leave the game open',
+        timeout: '<seconds> How long to wait for the game to say so. 180 when left out',
+      },
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        const timeout = number(c.options.timeout, '--timeout');
+        let step = '';
+        await c.client.watch(['session'], (event) => {
+          if (event.name === 'session' && event.payload.instanceId === project.instanceId && event.payload.phase === 'launching' && event.payload.title !== step) {
+            c.io.err((step = event.payload.title));
+          }
+        });
+        c.io.err(`Building ${project.name}`);
+        const test = await c.api.testStudioProject(project.id, { keep: c.options.keep, timeout });
+        if (test.outcome !== 'loaded') c.failed = true;
+        return { project: project.id, name: project.name, ...test };
+      },
+      show: (t) => [
+        t.outcome ? OUTCOMES[t.outcome](t.name) : buildText(t.name, t.build),
+        ...t.log.map(logText),
+      ].join('\n'),
+    }),
+    'studio delete': command({
+      args: '<project>',
+      about: 'Deletes a project and its files for good. What it put into the instance stays there',
+      options: { yes: 'Go ahead. Nothing is deleted without it' },
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        needsYes(c, `This deletes ${project.name} and everything in ${project.folder} for good.`);
+        await c.api.deleteStudioProject(project.id);
+        return { deleted: project.id, name: project.name };
+      },
+      show: ({ name }) => `Deleted ${name}.`,
     }),
   }],
 

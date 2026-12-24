@@ -158,6 +158,26 @@ When XLauncher isn't open, the first command starts the launcher in the backgrou
 
 A program is never asked anything. Where the window would show a file dialog, it gives the full path. What the window would ask about first, such as deleting an instance, just happens. The window is the other way round: it always gets the dialog, so it can only reach what you picked.
 
+## Studio
+
+Studio is where mods are made. It has no window of its own yet. What is here is the part underneath, which makes a mod project, builds it and tries it in the game:
+
+```bash
+xlmc studio new "Ruby Mod" --instance "Petal Creek"
+```
+
+```bash
+xlmc studio test "Ruby Mod"
+```
+
+- **A project** is a folder under `studio` in the game folder, laid out like any Fabric mod: code in `src/main/java`, everything else in `src/main/resources`. `xlmc studio show` says where it is.
+- **Building** compiles the code against exactly what the project's instance runs: the game, the loader and the instance's other mods. The result goes into that instance's mods as `<mod id>-studio.jar`. It takes seconds and needs no Gradle.
+- **Trying** builds, starts the instance and reads the game's log until that says whether the mod loaded or the game crashed. Then it closes the game again, unless `--keep` is given.
+- **It works for** Fabric on Minecraft 26.1 and newer so far. Since 26.1 the game isn't obfuscated, which is what makes building this simple. Other loaders and older versions are built another way, and come later.
+- **The compiler** is Eclipse's, 3 MB, downloaded the first time. It runs on the Java the game runs on. Where that Java can't compile, another Java of the computer does, version 17 or newer.
+
+The code is in `src/main/core/studio/`.
+
 ## Where things are
 
 ```

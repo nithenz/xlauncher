@@ -267,6 +267,87 @@ describe('instance create', () => {
   });
 });
 
+describe('studio', () => {
+  const project = { id: 'ruby-mod-1a2b3c', name: 'Ruby Mod', kind: 'mod', modId: 'ruby_mod', instanceId: 'petal-creek-1a2b3c', created: 1, folder: '/games/studio/ruby-mod-1a2b3c' };
+  const mistake = { file: 'src/main/java/studio/ruby_mod/RubyMod.java', line: 13, error: true, text: 'The method shout(String) is undefined for the type Logger' };
+  beforeEach(() => {
+    answers.studioProjects = () => [project];
+    answers.createStudioProject = (input: { name: string }) => ({ ...project, name: input.name });
+    answers.buildStudioProject = () => ({ ok: true, problems: [], file: 'ruby_mod-studio.jar', seconds: 2.1 });
+  });
+
+  it('starts a mod for the instance that was named, and says where its files are', async () => {
+    expect(await xlmc('studio', 'new', 'Ruby Mod')).toBe(EXIT.usage);
+    expect(err.at(-1)).toBe('xlmc: Say which instance it is for with --instance.');
+    expect(await xlmc('studio', 'new', 'Ruby Mod', '--instance', 'Nowhere')).toBe(EXIT.failed);
+    expect(called('createStudioProject')).toEqual([]);
+    expect(await xlmc('studio', 'new', 'Ruby Mod', '--instance', 'petal creek')).toBe(EXIT.done);
+    expect(called('createStudioProject')).toEqual([[{ name: 'Ruby Mod', instanceId: 'petal-creek-1a2b3c' }]]);
+    expect(out).toEqual(['Started Ruby Mod (ruby-mod-1a2b3c) for Petal Creek.\nIts files are in /games/studio/ruby-mod-1a2b3c']);
+  });
+
+  it('lists the projects with the instance each is for, by name or as its list', async () => {
+    for (const typed of [['studio'], ['studio', 'list']]) {
+      out = [];
+      expect(await xlmc(...typed)).toBe(EXIT.done);
+      expect(out.join('\n')).toMatch(/ruby-mod-1a2b3c\s+Ruby Mod\s+Petal Creek/);
+    }
+    out = [];
+    expect(await xlmc('studio', 'show', 'ruby mod', '--json')).toBe(EXIT.done);
+    expect(json()).toMatchObject({ id: 'ruby-mod-1a2b3c', instance: 'Petal Creek', mc: '1.21.4', folder: '/games/studio/ruby-mod-1a2b3c' });
+    answers.studioProjects = () => [];
+    out = [];
+    expect(await xlmc('studio', 'list')).toBe(EXIT.done);
+    expect(out).toEqual(['Nothing is being made yet. "xlmc studio new" starts a mod.']);
+  });
+
+  it('builds, and ends as a failure with the mistakes when there are some', async () => {
+    expect(await xlmc('studio', 'build', 'Ruby Mod')).toBe(EXIT.done);
+    expect(called('buildStudioProject')).toEqual([['ruby-mod-1a2b3c']]);
+    expect(out).toEqual(['Built Ruby Mod in 2.1 s and put ruby_mod-studio.jar into its instance.']);
+    answers.buildStudioProject = () => ({ ok: false, problems: [mistake], seconds: 1 });
+    out = [];
+    expect(await xlmc('studio', 'build', 'ruby-mod-1a2b3c')).toBe(EXIT.failed);
+    expect(out).toEqual(["src/main/java/studio/ruby_mod/RubyMod.java:13: error: The method shout(String) is undefined for the type Logger\nRuby Mod didn't build: 1 mistake."]);
+    out = [];
+    expect(await xlmc('studio', 'build', 'Ruby Mod', '--json')).toBe(EXIT.failed);
+    expect(json()).toMatchObject({ project: 'ruby-mod-1a2b3c', ok: false, problems: [mistake] });
+  });
+
+  it('tries a mod in the game and says how that went, with what the game said', async () => {
+    const build = { ok: true, problems: [], file: 'ruby_mod-studio.jar', seconds: 2.1 };
+    answers.testStudioProject = () => {
+      emitSession(session('petal-creek-1a2b3c', { title: 'Getting libraries' }));
+      emitSession(session('moss-000001', { title: 'Something else' }));
+      return { build, outcome: 'loaded', log: [] };
+    };
+    expect(await xlmc('studio', 'test', 'Ruby Mod', '--keep', '--timeout', '60')).toBe(EXIT.done);
+    expect(called('testStudioProject')).toEqual([['ruby-mod-1a2b3c', { keep: true, timeout: 60 }]]);
+    expect(out).toEqual(['Ruby Mod loaded: the game got to its title screen with the mod in it.']);
+    expect(err).toEqual(['Building Ruby Mod', 'Getting libraries']);
+
+    answers.testStudioProject = () => ({ build, outcome: 'crashed', log: [{ time: '12:00:00', level: 'ERROR', text: 'java.lang.IllegalStateException: no rubies' }] });
+    out = [];
+    expect(await xlmc('studio', 'test', 'Ruby Mod')).toBe(EXIT.failed);
+    expect(out).toEqual(['The game crashed with Ruby Mod in it.\n12:00:00 ERROR java.lang.IllegalStateException: no rubies']);
+
+    answers.testStudioProject = () => ({ build: { ok: false, problems: [mistake], seconds: 1 }, log: [] });
+    out = [];
+    expect(await xlmc('studio', 'test', 'Ruby Mod')).toBe(EXIT.failed);
+    expect(out[0]).toContain("Ruby Mod didn't build: 1 mistake.");
+    expect(await xlmc('studio', 'test', 'Ruby Mod', '--timeout', 'soon')).toBe(EXIT.usage);
+  });
+
+  it('deletes nothing without --yes', async () => {
+    answers.deleteStudioProject = () => true;
+    expect(await xlmc('studio', 'delete', 'Ruby Mod')).toBe(EXIT.usage);
+    expect(called('deleteStudioProject')).toEqual([]);
+    expect(await xlmc('studio', 'delete', 'Ruby Mod', '--yes')).toBe(EXIT.done);
+    expect(called('deleteStudioProject')).toEqual([['ruby-mod-1a2b3c']]);
+    expect(out).toEqual(['Deleted Ruby Mod.']);
+  });
+});
+
 describe('what can not be undone', () => {
   it('is left alone without --yes', async () => {
     expect(await xlmc('instance', 'delete', 'Petal Creek')).toBe(EXIT.usage);

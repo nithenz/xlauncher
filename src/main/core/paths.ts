@@ -29,6 +29,10 @@ export const paths = {
   get cache() {
     return join(root, 'cache');
   },
+  /** The mods that are made here, a folder for each. */
+  get studio() {
+    return join(root, 'studio');
+  },
   versionJson: (id: string) => join(root, 'versions', id, `${id}.json`),
   versionJar: (id: string) => join(root, 'versions', id, `${id}.jar`),
 };

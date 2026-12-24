@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type {
-  Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
+  Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, StudioBuild, StudioOutcome, StudioTest, VersionInfo,
 } from '@shared/types';
 import { settingFits } from '@shared/settings';
 import { LOADERS } from '@shared/types';
@@ -25,6 +25,9 @@ import { versionJson, versionList } from './core/meta';
 import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
+import * as studioBuild from './core/studio/fabric';
+import { excerpt, judge } from './core/studio/judge';
+import * as studio from './core/studio/projects';
 import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
 
 interface Config {
@@ -60,6 +63,9 @@ const DEFAULTS: Settings = {
 };
 
 const LOG_LIMIT = 5000;
+/** How long a try of a mod waits for the game to say how it went, in seconds, when nothing else is asked for. */
+const TEST_WAIT = 180;
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com'];
 
 /** What a dialog for opening files or folders is asked for. */
@@ -150,6 +156,8 @@ export class Service {
   private readonly pendingLog = new Map<string, LogLine[]>();
   /** Where modpacks were exported to. Only these can be shown, not any path the window asks for. */
   private readonly exported = new Set<string>();
+  /** The Studio projects that are being built right now. */
+  private readonly building = new Set<string>();
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
@@ -425,6 +433,85 @@ export class Service {
     }
   }
 
+  private async studioChanged(): Promise<void> {
+    this.emit('studio', await studio.listProjects());
+  }
+
+  /** Builds a Studio project against its instance, and puts the result into that instance's mods. */
+  private async buildStudio(id: string): Promise<StudioBuild> {
+    const project = await studio.getProject(id);
+    const instance = store.listInstances().find((i) => i.id === project.instanceId);
+    if (!instance) throw new Error(`The instance that ${project.name} was made for is gone.`);
+    // The game holds on to the mod's file while it runs.
+    this.busy(instance.id);
+    if (this.building.has(project.id)) throw new Error(`${project.name} is being built already.`);
+    this.building.add(project.id);
+    const started = Date.now();
+    const job: Job = { id: randomUUID(), title: `Building ${project.name}`, pct: 0, state: 'running' };
+    try {
+      return await this.track(job, async (update) => {
+        const gameDir = store.gameDir(instance.id);
+        await mkdir(gameDir, { recursive: true });
+        // The same step a launch starts with. It gets what is missing, and says what the game is made of.
+        const prepared = await prepare(instance, gameDir, {
+          signal: new AbortController().signal,
+          verify: false,
+          onProgress: (p) => update({ pct: Math.floor(p.pct * 0.8) }),
+        });
+        await store.patchInstance(instance.id, { loaderVersion: prepared.loaderVersion, javaMajor: prepared.javaMajor });
+        const modsDir = join(gameDir, content.FOLDERS.mod);
+        const own = studio.fileName(project);
+        const mods = (await readdir(modsDir).catch(() => [])).filter((name) => name.endsWith('.jar') && name !== own).map((name) => join(modsDir, name));
+        const others = (await java.listRuntimes().catch(() => [])).filter((r) => r.path !== prepared.java);
+        const built = await studioBuild.build({
+          project, dir: project.folder, java: prepared.java, javaMajor: prepared.javaMajor, classpath: prepared.classpath, mods, others,
+        });
+        const file = built.jar && (await studio.install(built.jar, modsDir, project));
+        await studio.markBuilt(project.id, !!file);
+        void this.studioChanged();
+        return { ok: !!file, problems: built.problems, file, seconds: Math.round((Date.now() - started) / 100) / 10 };
+      });
+    } finally {
+      this.building.delete(project.id);
+    }
+  }
+
+  /** Waits for a game that was just started to say how a mod did in it. */
+  private async watchStudio(instanceId: string, modId: string, seconds: number): Promise<StudioOutcome> {
+    const end = Date.now() + seconds * 1000;
+    for (;;) {
+      const run = this.running.get(instanceId);
+      const verdict = judge(this.logs.get(instanceId) ?? [], modId);
+      if (verdict) return verdict;
+      if (!run || run.session.phase === 'ended') {
+        // A launch that never got as far as the game says nothing about the mod.
+        if (!run?.session.startedAt) throw new Error(run?.session.error ?? "The game couldn't be started.");
+        return run.session.exitCode ? 'crashed' : 'closed';
+      }
+      if (Date.now() > end) return 'timeout';
+      await pause(200);
+    }
+  }
+
+  private async testStudio(id: string, options: { keep?: boolean; timeout?: number } = {}): Promise<StudioTest> {
+    const build = await this.buildStudio(id);
+    if (!build.ok) return { build, log: [] };
+    const { instanceId, modId } = await studio.getProject(id);
+    const wait = Number.isFinite(options?.timeout) ? Math.min(900, Math.max(1, Math.round(options.timeout!))) : TEST_WAIT;
+    await this.run(instanceId, {});
+    const outcome = await this.watchStudio(instanceId, modId, wait);
+    // What a crash has to say comes after its first line, so the game gets a moment to finish saying it.
+    const over = () => this.running.get(instanceId)?.session.phase === 'ended';
+    for (let waited = 0; outcome === 'crashed' && waited < 2000 && !over(); waited += 50) await pause(50);
+    // Read before the game is closed, so that closing it isn't taken for what went wrong.
+    const log = excerpt(this.logs.get(instanceId) ?? [], outcome, modId);
+    if (options?.keep !== true) {
+      await this.program.stop(instanceId);
+      for (let waited = 0; waited < 15_000 && !over(); waited += 100) await pause(100);
+    }
+    return { build, outcome, log };
+  }
+
   /** A path the caller named, when it is one to take as it is. */
   private named(caller: Caller, path: unknown): string | undefined {
     if (!caller.names || path === undefined || path === null) return undefined;
@@ -635,6 +722,27 @@ export class Service {
       await this.track(job, (update) => content.installProject(instance, kind, project.id, { onProgress: (pct) => update({ pct }) }));
     },
     installedProjects: (id) => content.installedProjects(store.getInstance(id).id),
+
+    studioProjects: () => studio.listProjects(),
+    createStudioProject: async (input) => {
+      const instance = store.getInstance(input?.instanceId);
+      const project = await studio.createProject(input, instance);
+      void this.studioChanged();
+      return project;
+    },
+    deleteStudioProject: async (id) => {
+      const project = await studio.getProject(id);
+      if (this.building.has(project.id)) throw new Error(`${project.name} is being built right now.`);
+      const sure = await caller.ask(`Delete ${project.name}?`, 'This removes its files for good. What it put into the instance stays there.', 'Delete');
+      if (sure) {
+        await studio.deleteProject(project.id);
+        void this.studioChanged();
+      }
+      return sure;
+    },
+    openStudioProject: async (id) => this.outside.open((await studio.getProject(id)).folder),
+    buildStudioProject: (id) => this.buildStudio(id),
+    testStudioProject: (id, options) => this.testStudio(id, options),
 
     runtimes: java.listRuntimes,
     findRuntimes: java.findRuntimes,
