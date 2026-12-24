@@ -13,6 +13,7 @@ import { NewInstance } from './views/NewInstance';
 import { Palette } from './views/Palette';
 import { Settings } from './views/Settings';
 import { StatusBar } from './views/StatusBar';
+import { Studio } from './views/Studio';
 import { Welcome } from './views/Welcome';
 
 const lightQuery = matchMedia('(prefers-color-scheme: light)');
@@ -64,6 +65,7 @@ export function App() {
     <div className={frame}>
       <Titlebar />
       {route.page === 'discover' ? <Discover key={route.target} target={route.target} kind={route.kind} />
+        : route.page === 'studio' ? <Studio />
         : route.page === 'settings' ? <Settings />
         : route.page === 'new' ? <NewInstance />
         : shown && route.page === 'instance' ? <InstancePage key={shown.id} instance={shown} tab={route.tab} />

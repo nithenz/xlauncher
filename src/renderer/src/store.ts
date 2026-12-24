@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { sortInstances } from '@shared/sort';
-import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
+import type {
+  Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot, StudioBuild, StudioOutcome, StudioProject,
+} from '@shared/types';
 import { message, xl } from './api';
 
 export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Libraries' | 'Paths';
@@ -9,15 +11,26 @@ export type Route =
   | { page: 'instance'; id: string; tab: Tab }
   /** With an instance to install to, and what to look for. */
   | { page: 'discover'; target?: string; kind?: ContentKind }
+  | { page: 'studio' }
   | { page: 'settings' }
   | { page: 'new' };
 
 /** The tabs in the title bar, in order. Settings is no tab: it is a page of its own, behind the gear. */
-export const TABS = [['library', 'Library'], ['discover', 'Discover']] as const;
+export const TABS = [['library', 'Library'], ['discover', 'Discover'], ['studio', 'Studio']] as const;
 export const tabOf = ({ page }: Route) => (page === 'instance' || page === 'new' ? 'library' : page);
 
 /** What is open on top of the page. Forking has the instance it is about. */
 export type Dialog = 'about' | { fork: string };
+
+/** How the last build or try of a Studio project went. It isn't kept when the launcher closes. */
+export interface StudioResult {
+  /** Left out when it never got as far as building. */
+  build?: StudioBuild;
+  outcome?: StudioOutcome;
+  log: LogLine[];
+  /** Why it couldn't be done at all, when it couldn't. */
+  error?: string;
+}
 
 /** A link in a toast. */
 export interface ToastAction {
@@ -39,6 +52,12 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   /** The instance that is being forked. */
   forking?: string;
   toasts: { id: number; text: string; bad: boolean; action?: ToastAction }[];
+  /** The mods that are being made in Studio, and the one that is picked there. */
+  studio: StudioProject[];
+  studioSelected: string;
+  /** What is being done with a project right now, by its id. */
+  studioBusy: Record<string, 'building' | 'trying'>;
+  studioResults: Record<string, StudioResult>;
 }
 
 export const useStore = create<State>(() => ({
@@ -61,6 +80,10 @@ export const useStore = create<State>(() => ({
   selected: '',
   palette: false,
   toasts: [],
+  studio: [],
+  studioSelected: '',
+  studioBusy: {},
+  studioResults: {},
 }));
 
 const { setState: set, getState: get } = useStore;
@@ -157,6 +180,25 @@ export async function fork(id: string, worlds: boolean) {
   if (copy) go({ page: 'instance', id: copy.id, tab: 'Options' });
 }
 
+/** The project that is picked in Studio, or else the newest one. */
+export const studioProject = (s: State): StudioProject | undefined => s.studio.find((p) => p.id === s.studioSelected) ?? s.studio[0];
+
+/** Builds a Studio project, and also tries it in the game when asked to. How it went is kept for its page to show. */
+export async function runStudio(id: string, doing: 'building' | 'trying') {
+  if (get().studioBusy[id]) return;
+  const done = (result?: StudioResult) => set((s) => {
+    const { [id]: _over, ...studioBusy } = s.studioBusy;
+    return { studioBusy, studioResults: result ? { ...s.studioResults, [id]: result } : s.studioResults };
+  });
+  set((s) => ({ studioBusy: { ...s.studioBusy, [id]: doing } }));
+  try {
+    // A person who tries a mod wants to see it, so the game stays open.
+    done(doing === 'trying' ? await xl.testStudioProject(id, { keep: true }) : { build: await xl.buildStudioProject(id), log: [] });
+  } catch (error) {
+    done({ log: [], error: message(error) });
+  }
+}
+
 export function dismissSession(id: string) {
   set((s) => {
     const { [id]: _gone, ...sessions } = s.sessions;
@@ -190,6 +232,7 @@ function command(name: Command) {
     case 'world': return showWorld();
     case 'grid': return showGrid();
     case 'discover': return go({ page: 'discover' });
+    case 'studio': return go({ page: 'studio' });
     case 'settings': return go({ page: 'settings' });
     case 'previous-tab': return stepTab(-1);
     case 'next-tab': return stepTab(1);
@@ -228,9 +271,11 @@ export async function start() {
       }
       case 'job': {
         const job = payload as Job;
-        if (job.state === 'failed' && job.error) toast(`${job.title}: ${job.error}`, true);
+        // A build that failed says so on the project's own page.
+        if (job.state === 'failed' && job.error && !job.studioId) toast(`${job.title}: ${job.error}`, true);
         return set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
       }
+      case 'studio': return set({ studio: payload as StudioProject[] });
       case 'log': {
         const { instanceId, lines } = payload as { instanceId: string; lines: LogLine[] };
         return logListeners.forEach((listener) => listener(instanceId, lines));
@@ -238,9 +283,10 @@ export async function start() {
       case 'command': return command(payload as Command);
     }
   });
-  const { sessions, jobs, ...rest } = await xl.snapshot();
+  const [{ sessions, jobs, ...rest }, studio] = await Promise.all([xl.snapshot(), xl.studioProjects().catch(() => [])]);
   set({
     ...rest,
+    studio,
     sessions: Object.fromEntries(sessions.map((s) => [s.instanceId, s])),
     jobs: Object.fromEntries(jobs.map((j) => [j.id, j])),
     ready: true,

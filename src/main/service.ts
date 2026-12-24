@@ -447,7 +447,7 @@ export class Service {
     if (this.building.has(project.id)) throw new Error(`${project.name} is being built already.`);
     this.building.add(project.id);
     const started = Date.now();
-    const job: Job = { id: randomUUID(), title: `Building ${project.name}`, pct: 0, state: 'running' };
+    const job: Job = { id: randomUUID(), title: `Building ${project.name}`, studioId: project.id, pct: 0, state: 'running' };
     try {
       return await this.track(job, async (update) => {
         const gameDir = store.gameDir(instance.id);
@@ -484,9 +484,9 @@ export class Service {
       const verdict = judge(this.logs.get(instanceId) ?? [], modId);
       if (verdict) return verdict;
       if (!run || run.session.phase === 'ended') {
-        // A launch that never got as far as the game says nothing about the mod.
-        if (!run?.session.startedAt) throw new Error(run?.session.error ?? "The game couldn't be started.");
-        return run.session.exitCode ? 'crashed' : 'closed';
+        // A launch that never got as far as the game says nothing about the mod. One that was cancelled just ends.
+        if (run?.session.error && !run.session.startedAt) throw new Error(run.session.error);
+        return run?.session.exitCode ? 'crashed' : 'closed';
       }
       if (Date.now() > end) return 'timeout';
       await pause(200);
