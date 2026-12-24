@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
-import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, dialog, shell, systemPreferences, type BrowserWindow } from 'electron';
+import { dateStyle, timeOfDay } from '@shared/dates';
 import type {
   Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, VersionInfo,
 } from '@shared/types';
@@ -75,6 +76,13 @@ interface Running {
   counted?: number;
 }
 
+/** How this computer writes dates. Only works once the app is ready. */
+function systemDates() {
+  // macOS keeps these when "24-hour time" isn't set to what is usual in the region.
+  const picked = (hours: '12' | '24') => process.platform === 'darwin' && systemPreferences.getUserDefault(`AppleICUForce${hours}HourTime`, 'boolean');
+  return dateStyle(app.getSystemLocale(), picked('12') ? '12' : picked('24') ? '24' : undefined);
+}
+
 /** What identifies this build. A development build also names its native code, committed or not. */
 async function readBuild(): Promise<{ label: string; facts: [string, string][] }> {
   const out = join(import.meta.dirname, '..');
@@ -82,8 +90,9 @@ async function readBuild(): Promise<{ label: string; facts: [string, string][] }
   const facts: [string, string][] = info?.commit ? [['Commit', info.commit]] : [];
   if (!app.isPackaged) {
     const native = await fingerprint(out);
-    const built = new Date(native.built).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    facts.push(['Native build', `${native.id}, ${built}`]);
+    const dates = systemDates();
+    const built = new Date(native.built).toLocaleDateString(dates.locale, { day: 'numeric', month: 'short' });
+    facts.push(['Native build', `${native.id}, ${built}, ${timeOfDay(native.built, dates)}`]);
   }
   return { label: info?.label ?? app.getVersion(), facts };
 }
@@ -390,6 +399,7 @@ export class Service {
       platform: process.platform,
       arch: process.arch,
       totalMemory: Math.round(os.totalmem() / 1024 ** 3),
+      dates: systemDates(),
       version: this.build.label,
       about: [
         ['Version', app.getVersion()],

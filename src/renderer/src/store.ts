@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { sortInstances } from '@shared/sort';
 import type { Command, ContentKind, Instance, Job, LogLine, Session, Settings, Snapshot } from '@shared/types';
 import { message, xl } from './api';
+import { setDates } from './format';
 
 export type Tab = 'Details' | 'Mods' | 'Worlds' | 'Screenshots' | 'Console' | 'Options' | 'Libraries' | 'Paths';
 export type Route =
@@ -25,7 +26,7 @@ export interface ToastAction {
   run: () => Promise<void>;
 }
 
-interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
+interface State extends Omit<Snapshot, 'sessions' | 'jobs' | 'dates'> {
   ready: boolean;
   sessions: Record<string, Session>;
   jobs: Record<string, Job>;
@@ -238,7 +239,8 @@ export async function start() {
       case 'command': return command(payload as Command);
     }
   });
-  const { sessions, jobs, ...rest } = await xl.snapshot();
+  const { sessions, jobs, dates, ...rest } = await xl.snapshot();
+  setDates(dates);
   set({
     ...rest,
     sessions: Object.fromEntries(sessions.map((s) => [s.instanceId, s])),
