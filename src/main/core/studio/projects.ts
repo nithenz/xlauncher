@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { STUDIO_KINDS, type Instance, type NewStudioProject, type StudioProject } from '@shared/types';
+import { STUDIO_KINDS, type Instance, type NewStudioProject, type StudioProject, type StudioRun } from '@shared/types';
 import { plainName, readJson, writeJson } from '../files';
 import { paths } from '../paths';
 import * as fabric from './fabric';
@@ -25,6 +25,9 @@ export function modIdFor(name: string): string {
 
 export const folder = (id: string) => join(paths.studio, plainName(id));
 const detailsFile = (id: string) => join(folder(id), 'project.json');
+const runsFile = (id: string) => join(folder(id), 'ai.json');
+/** How many of a project's requests to the AI are kept. */
+const RUNS_KEPT = 20;
 
 /** A project as it is saved: without where it is, which is wherever its file was found. */
 type Saved = Omit<StudioProject, 'folder'>;
@@ -52,6 +55,11 @@ export async function getProject(id: string): Promise<StudioProject> {
 
 /** Why Studio can't make something for an instance, or nothing when it can. One loader and one era so far, more to come. */
 export const cannotBuild = (instance: Pick<Instance, 'name' | 'mc' | 'loader'>) => fabric.cannotBuild(instance);
+
+/** What the AI is told about making something of this project's kind. One kind and one way of building so far. */
+export const guide = (_project: Pick<StudioProject, 'kind'>) => fabric.GUIDE;
+/** Where the project's own code goes, for the AI to know. */
+export const packageOf = fabric.packageOf;
 
 /** Makes a project with a mod in it that does nothing yet, but builds and loads. */
 export async function createProject(input: NewStudioProject, instance: Instance): Promise<StudioProject> {
@@ -91,4 +99,17 @@ export async function install(jar: string, mods: string, project: Pick<StudioPro
   await rm(join(mods, `${name}.disabled`), { force: true });
   await copyFile(jar, join(mods, name));
   return name;
+}
+
+/** What the AI was asked for in a project and how each went, the oldest first. */
+export async function pastRuns(id: string): Promise<StudioRun[]> {
+  const saved = await readJson<{ runs?: StudioRun[] }>(runsFile(id));
+  const runs = Array.isArray(saved?.runs) ? saved.runs : [];
+  return runs.filter((run) => typeof run?.id === 'string' && typeof run.prompt === 'string' && typeof run.answer === 'string' && Array.isArray(run.steps));
+}
+
+/** Writes a run down in its project's folder, once it is over. */
+export async function keepRun(run: StudioRun): Promise<void> {
+  const runs = [...(await pastRuns(run.projectId)).filter((past) => past.id !== run.id), run].slice(-RUNS_KEPT);
+  await writeJson(runsFile(run.projectId), { runs });
 }

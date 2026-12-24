@@ -4,10 +4,11 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type {
-  Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, StudioBuild, StudioOutcome, StudioTest, VersionInfo,
+  Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, StudioBuild, StudioOutcome, StudioProject, StudioRun, StudioRunEvent,
+  StudioRunOptions, StudioTest, VersionInfo,
 } from '@shared/types';
 import { settingFits } from '@shared/settings';
-import { LOADERS } from '@shared/types';
+import { LOADER_NAMES, LOADERS, STUDIO_EFFORTS, STUDIO_MODEL } from '@shared/types';
 import { fromAccent } from './core/accents';
 import { Accounts, type Vault } from './core/auth';
 import * as content from './core/content';
@@ -25,9 +26,14 @@ import { versionJson, versionList } from './core/meta';
 import { exportPack, importPack } from './core/modpack';
 import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
+import { work } from './core/studio/agent';
+import { checkKey, openModel } from './core/studio/anthropic';
 import * as studioBuild from './core/studio/fabric';
 import { excerpt, judge } from './core/studio/judge';
+import { StudioKeyStore } from './core/studio/key';
 import * as studio from './core/studio/projects';
+import { openReference, type Reference } from './core/studio/reference';
+import type { Workbench } from './core/studio/tools';
 import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
 
 interface Config {
@@ -60,11 +66,14 @@ const DEFAULTS: Settings = {
   pauseDownloads: true,
   hideWhilePlaying: false,
   onboarded: false,
+  studioModel: STUDIO_MODEL,
 };
 
 const LOG_LIMIT = 5000;
 /** How long a try of a mod waits for the game to say how it went, in seconds, when nothing else is asked for. */
 const TEST_WAIT = 180;
+/** The most that can be asked of the AI in Studio at once, in characters. */
+const PROMPT_LIMIT = 8000;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com'];
 
@@ -134,6 +143,16 @@ const needsPath = async (): Promise<never> => {
 /** Nobody is there to ask, so a program says everything itself, and has agreed to what it calls. */
 const PROGRAM: Caller = { names: true, ask: async () => true, pick: needsPath, save: needsPath };
 
+/** The AI at work on a Studio project. */
+interface Working {
+  run: StudioRun;
+  /** The project's name, to say what is going on. */
+  name: string;
+  abort: AbortController;
+  /** Resolves once it has ended and is written down. */
+  over: Promise<void>;
+}
+
 interface Running {
   session: Session;
   abort: AbortController;
@@ -158,6 +177,9 @@ export class Service {
   private readonly exported = new Set<string>();
   /** The Studio projects that are being built right now. */
   private readonly building = new Set<string>();
+  /** The Studio projects the AI is working on right now, by their ids. */
+  private readonly working = new Map<string, Working>();
+  private readonly studioKeys: StudioKeyStore;
   private readonly accounts: Accounts;
   private readonly clock: NodeJS.Timeout;
 
@@ -168,6 +190,7 @@ export class Service {
     this.accounts = new Accounts(
       join(outside.dir, 'accounts.json'), outside.clientId, outside.vault, outside.drawFace, (list) => this.emit('accounts', list), outside.keepOpen,
     );
+    this.studioKeys = new StudioKeyStore(join(outside.dir, 'studio-key.json'), outside.vault);
     store.onInstancesChanged(() => this.emit('instances', store.listInstances()));
     // Playtime is saved every minute, so it survives the launcher closing before the game does.
     this.clock = setInterval(() => void this.countPlaytime(), 60_000);
@@ -190,6 +213,9 @@ export class Service {
 
   async dispose(): Promise<void> {
     clearInterval(this.clock);
+    // The AI stops with the launcher: nothing would carry out what it asks for next.
+    for (const { abort } of this.working.values()) abort.abort(new Error('XLauncher is closing.'));
+    await Promise.all([...this.working.values()].map((w) => w.over));
     await this.countPlaytime();
   }
 
@@ -204,6 +230,7 @@ export class Service {
       ...[...this.running.values()].filter((r) => r.session.phase !== 'ended')
         .map((r) => `${name(r.session.instanceId)} is ${r.session.phase === 'running' ? 'running' : 'starting'}.`),
       ...[...this.jobs.values()].filter((j) => j.state === 'running' || j.state === 'paused').map((j) => `${j.title} is being installed.`),
+      ...[...this.working.values()].map((w) => `The AI is working on ${w.name}.`),
     ];
   }
 
@@ -437,11 +464,39 @@ export class Service {
     this.emit('studio', await studio.listProjects());
   }
 
-  /** Builds a Studio project against its instance, and puts the result into that instance's mods. */
-  private async buildStudio(id: string): Promise<StudioBuild> {
-    const project = await studio.getProject(id);
+  private studioInstance(project: StudioProject): Instance {
     const instance = store.listInstances().find((i) => i.id === project.instanceId);
     if (!instance) throw new Error(`The instance that ${project.name} was made for is gone.`);
+    return instance;
+  }
+
+  /** The instance's mods other than the project's own, by their file names. */
+  private async studioMods(project: StudioProject): Promise<{ dir: string; names: string[] }> {
+    const dir = join(store.gameDir(project.instanceId), content.FOLDERS.mod);
+    const own = studio.fileName(project);
+    return { dir, names: (await readdir(dir).catch(() => [])).filter((name) => name.endsWith('.jar') && name !== own).sort() };
+  }
+
+  /** What a Studio project is built against: its instance as a launch would get it ready, and that instance's other mods. */
+  private async studioGround(project: StudioProject, signal?: AbortSignal, onProgress?: (pct: number) => void) {
+    const instance = this.studioInstance(project);
+    const gameDir = store.gameDir(instance.id);
+    await mkdir(gameDir, { recursive: true });
+    // The same step a launch starts with. It gets what is missing, and says what the game is made of.
+    const prepared = await prepare(instance, gameDir, {
+      signal: signal ?? new AbortController().signal,
+      verify: false,
+      onProgress: (p) => onProgress?.(p.pct),
+    });
+    await store.patchInstance(instance.id, { loaderVersion: prepared.loaderVersion, javaMajor: prepared.javaMajor });
+    const { dir, names } = await this.studioMods(project);
+    return { prepared, modsDir: dir, mods: names.map((name) => join(dir, name)) };
+  }
+
+  /** Builds a Studio project against its instance, and puts the result into that instance's mods. */
+  private async buildStudio(id: string, signal?: AbortSignal): Promise<StudioBuild> {
+    const project = await studio.getProject(id);
+    const instance = this.studioInstance(project);
     // The game holds on to the mod's file while it runs.
     this.busy(instance.id);
     if (this.building.has(project.id)) throw new Error(`${project.name} is being built already.`);
@@ -450,21 +505,10 @@ export class Service {
     const job: Job = { id: randomUUID(), title: `Building ${project.name}`, studioId: project.id, pct: 0, state: 'running' };
     try {
       return await this.track(job, async (update) => {
-        const gameDir = store.gameDir(instance.id);
-        await mkdir(gameDir, { recursive: true });
-        // The same step a launch starts with. It gets what is missing, and says what the game is made of.
-        const prepared = await prepare(instance, gameDir, {
-          signal: new AbortController().signal,
-          verify: false,
-          onProgress: (p) => update({ pct: Math.floor(p.pct * 0.8) }),
-        });
-        await store.patchInstance(instance.id, { loaderVersion: prepared.loaderVersion, javaMajor: prepared.javaMajor });
-        const modsDir = join(gameDir, content.FOLDERS.mod);
-        const own = studio.fileName(project);
-        const mods = (await readdir(modsDir).catch(() => [])).filter((name) => name.endsWith('.jar') && name !== own).map((name) => join(modsDir, name));
+        const { prepared, modsDir, mods } = await this.studioGround(project, signal, (pct) => update({ pct: Math.floor(pct * 0.8) }));
         const others = (await java.listRuntimes().catch(() => [])).filter((r) => r.path !== prepared.java);
         const built = await studioBuild.build({
-          project, dir: project.folder, java: prepared.java, javaMajor: prepared.javaMajor, classpath: prepared.classpath, mods, others,
+          project, dir: project.folder, java: prepared.java, javaMajor: prepared.javaMajor, classpath: prepared.classpath, mods, others, signal,
         });
         const file = built.jar && (await studio.install(built.jar, modsDir, project));
         await studio.markBuilt(project.id, !!file);
@@ -476,10 +520,89 @@ export class Service {
     }
   }
 
+  /** Everything a Studio project is built against, for the AI to look things up in. */
+  private async studioReference(project: StudioProject, signal: AbortSignal): Promise<Reference> {
+    const { prepared, mods } = await this.studioGround(project, signal);
+    return openReference(await studioBuild.libraries(prepared.classpath, mods));
+  }
+
+  /** While the AI works on a project, building, trying and deleting it are the AI's to do. */
+  private leftToTheAi(project: StudioProject) {
+    if (this.working.has(project.id)) throw new Error(`The AI is working on ${project.name} right now. Wait for it, or stop it first.`);
+  }
+
+  /** Puts the AI to work on a request. Resolves once it has started: how it goes arrives as events. */
+  private async startStudioRun(id: string, prompt: string, options: StudioRunOptions = {}): Promise<StudioRun> {
+    const project = await studio.getProject(id);
+    const asked = typeof prompt === 'string' ? prompt.trim() : '';
+    if (!asked) throw new Error('Say what to make.');
+    if (asked.length > PROMPT_LIMIT) throw new Error(`That is too much to ask for at once. Keep it under ${PROMPT_LIMIT} characters.`);
+    this.leftToTheAi(project);
+    const instance = this.studioInstance(project);
+    // It builds and tries the mod, and both need the game closed.
+    this.busy(instance.id);
+    const model = options?.model ?? this.settings.studioModel;
+    if (!settingFits('studioModel', model, STUDIO_MODEL)) throw new Error(`${String(model)} isn't the name of a model.`);
+    const effort = options?.effort;
+    if (effort !== undefined && !STUDIO_EFFORTS.includes(effort)) throw new Error(`The effort is one of ${STUDIO_EFFORTS.join(', ')}.`);
+    const key = await this.studioKeys.get();
+    const earlier = await studio.pastRuns(project.id);
+    const mods = (await this.studioMods(project)).names;
+    // Asked again, because another request may have started while the files were read.
+    this.leftToTheAi(project);
+
+    const run: StudioRun = {
+      id: randomUUID(), projectId: project.id, prompt: asked, model, state: 'running', started: Date.now(), steps: [], answer: '',
+      usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const abort = new AbortController();
+    let reference: Promise<Reference> | undefined;
+    const bench: Workbench = {
+      project,
+      build: (signal) => this.buildStudio(project.id, signal),
+      test: (signal) => this.testStudio(project.id, {}, signal),
+      // Read once for the whole run. A try that failed is made again the next time it is asked for.
+      reference: (signal) => (reference ??= this.studioReference(project, signal).catch((error) => {
+        reference = undefined;
+        throw error;
+      })),
+    };
+    const facts = [
+      `Name: ${project.name}`,
+      `Mod id: ${project.modId}`,
+      `The Java package for its code: ${studio.packageOf(project)}`,
+      `It is made for the instance ${instance.name}: Minecraft ${instance.mc}, ${LOADER_NAMES[instance.loader]}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ''}${instance.javaMajor ? `, Java ${instance.javaMajor}` : ''}`,
+      mods.length ? `The instance's other mods: ${mods.join(', ')}` : "The instance has no other mods, so Fabric API isn't there either.",
+    ];
+    // The last word on a run goes out once it is written down and the project is free again, so that whoever hears it can ask for more.
+    let last: StudioRunEvent | undefined;
+    const over = work({
+      run, bench, facts, earlier,
+      model: openModel({ key, model, effort }),
+      guide: studio.guide(project),
+      signal: abort.signal,
+      emit: (event) => {
+        if (event.type === 'run' && event.run.state !== 'running') last = event;
+        else this.emit('studioRun', event);
+      },
+    })
+      .then(() => studio.keepRun(run))
+      .catch(() => {})
+      .finally(() => {
+        this.working.delete(project.id);
+        this.outside.activityChanged();
+        if (last) this.emit('studioRun', last);
+      });
+    this.working.set(project.id, { run, name: project.name, abort, over });
+    this.outside.activityChanged();
+    return run;
+  }
+
   /** Waits for a game that was just started to say how a mod did in it. */
-  private async watchStudio(instanceId: string, modId: string, seconds: number): Promise<StudioOutcome> {
+  private async watchStudio(instanceId: string, modId: string, seconds: number, signal?: AbortSignal): Promise<StudioOutcome> {
     const end = Date.now() + seconds * 1000;
     for (;;) {
+      signal?.throwIfAborted();
       const run = this.running.get(instanceId);
       const verdict = judge(this.logs.get(instanceId) ?? [], modId);
       if (verdict) return verdict;
@@ -493,15 +616,30 @@ export class Service {
     }
   }
 
-  private async testStudio(id: string, options: { keep?: boolean; timeout?: number } = {}): Promise<StudioTest> {
-    const build = await this.buildStudio(id);
+  private async testStudio(id: string, options: { keep?: boolean; timeout?: number } = {}, signal?: AbortSignal): Promise<StudioTest> {
+    const build = await this.buildStudio(id, signal);
     if (!build.ok) return { build, log: [] };
     const { instanceId, modId } = await studio.getProject(id);
     const wait = Number.isFinite(options?.timeout) ? Math.min(900, Math.max(1, Math.round(options.timeout!))) : TEST_WAIT;
-    await this.run(instanceId, {});
-    const outcome = await this.watchStudio(instanceId, modId, wait);
-    // What a crash has to say comes after its first line, so the game gets a moment to finish saying it.
     const over = () => this.running.get(instanceId)?.session.phase === 'ended';
+    signal?.throwIfAborted();
+    // Whoever stops the try stops the game it started, too.
+    const stopGame = () => void this.program.stop(instanceId);
+    signal?.addEventListener('abort', stopGame, { once: true });
+    let outcome: StudioOutcome;
+    try {
+      await this.run(instanceId, {});
+      outcome = await this.watchStudio(instanceId, modId, wait, signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        await this.program.stop(instanceId);
+        for (let waited = 0; waited < 15_000 && !over(); waited += 100) await pause(100);
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', stopGame);
+    }
+    // What a crash has to say comes after its first line, so the game gets a moment to finish saying it.
     for (let waited = 0; outcome === 'crashed' && waited < 2000 && !over(); waited += 50) await pause(50);
     // Read before the game is closed, so that closing it isn't taken for what went wrong.
     const log = excerpt(this.logs.get(instanceId) ?? [], outcome, modId);
@@ -733,6 +871,7 @@ export class Service {
     deleteStudioProject: async (id) => {
       const project = await studio.getProject(id);
       if (this.building.has(project.id)) throw new Error(`${project.name} is being built right now.`);
+      this.leftToTheAi(project);
       const sure = await caller.ask(`Delete ${project.name}?`, 'This removes its files for good. What it put into the instance stays there.', 'Delete');
       if (sure) {
         await studio.deleteProject(project.id);
@@ -741,8 +880,30 @@ export class Service {
       return sure;
     },
     openStudioProject: async (id) => this.outside.open((await studio.getProject(id)).folder),
-    buildStudioProject: (id) => this.buildStudio(id),
-    testStudioProject: (id, options) => this.testStudio(id, options),
+    buildStudioProject: async (id) => {
+      this.leftToTheAi(await studio.getProject(id));
+      return this.buildStudio(id);
+    },
+    testStudioProject: async (id, options) => {
+      this.leftToTheAi(await studio.getProject(id));
+      return this.testStudio(id, options);
+    },
+
+    studioKey: () => this.studioKeys.info(),
+    setStudioKey: (key) => this.studioKeys.set(key),
+    clearStudioKey: () => this.studioKeys.clear(),
+    checkStudioKey: async () => checkKey({ key: await this.studioKeys.get(), model: this.settings.studioModel }),
+    startStudioRun: (id, prompt, options) => this.startStudioRun(id, prompt, options),
+    stopStudioRun: async (id) => {
+      const working = this.working.get((await studio.getProject(id)).id);
+      if (!working) return;
+      working.abort.abort(new Error('Stopped'));
+      await working.over;
+    },
+    studioRun: async (id) => {
+      const project = await studio.getProject(id);
+      return this.working.get(project.id)?.run ?? (await studio.pastRuns(project.id)).at(-1) ?? null;
+    },
 
     runtimes: java.listRuntimes,
     findRuntimes: java.findRuntimes,

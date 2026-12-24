@@ -19,6 +19,8 @@ export function settingFits(key: string, value: unknown, usual: unknown): boolea
   if (typeof value !== typeof usual || Array.isArray(value) !== Array.isArray(usual)) return false;
   if (Object.hasOwn(CHOICES, key)) return (CHOICES[key as keyof typeof CHOICES] as readonly unknown[]).includes(value);
   if (key === 'window') return WINDOW_SIZE.test(value as string);
+  // An id as Anthropic writes them, such as "claude-opus-5-6". Whether there is such a model, only Anthropic can say.
+  if (key === 'studioModel') return /^[a-z0-9][a-z0-9._:@-]{2,99}$/i.test(value as string);
   if (key === 'ram') return Number.isFinite(value) && (value as number) >= 1 && (value as number) <= 64;
   if (Array.isArray(value)) return value.every((item) => typeof item === 'string');
   return true;

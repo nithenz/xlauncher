@@ -1,9 +1,9 @@
 import { CHOICES, settingFits } from '@shared/settings';
 import {
-  EVENTS, LOADER_NAMES, LOADERS, SCENES, WINDOW_SIZE,
+  EVENTS, LOADER_NAMES, LOADERS, SCENES, STUDIO_EFFORTS, WINDOW_SIZE,
   type Api, type ContentItem, type ContentKind, type Instance, type InstancePatch, type Job, type LogLevel, type LogLine,
-  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type StudioBuild, type StudioOutcome, type StudioProject,
-  type World, type WindowSize,
+  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type StudioBuild, type StudioKey, type StudioOutcome,
+  type StudioProject, type StudioRun, type StudioRunEvent, type StudioStep, type World, type WindowSize,
 } from '@shared/types';
 import { join } from 'node:path';
 import type { Client } from './client';
@@ -45,6 +45,9 @@ export const OPTIONS = {
   sort: { type: 'string' },
   page: { type: 'string' },
   for: { type: 'string' },
+  model: { type: 'string' },
+  effort: { type: 'string' },
+  'no-wait': { type: 'boolean' },
 } as const;
 
 export type OptionName = keyof typeof OPTIONS;
@@ -75,6 +78,10 @@ export interface Io {
   start?(dir: string): void | Promise<void>;
   /** Runs the launcher on a data folder right here, without a window, until it is stopped. */
   serve?(dir: string): Promise<void>;
+  /** Asks for something that isn't to be seen: typed without showing it, or read from what is piped in. */
+  secret?(question: string): Promise<string>;
+  /** Calls the listener when Ctrl+C is pressed, once, in place of ending right there. Gives back how to call that off. */
+  interrupted?(listener: () => void): () => void;
 }
 
 export interface Context {
@@ -203,6 +210,39 @@ const OUTCOMES: Record<StudioOutcome, (name: string) => string> = {
 };
 
 const logText = (line: LogLine) => `${line.time} ${line.level.padEnd(5)} ${line.text}`;
+
+const keyText = (key: StudioKey) => (key.set
+  ? `There is a key, ending in ${key.hint ?? '…'}. It is kept ${key.kept === 'keychain' ? "encrypted with the system's keychain" : 'in a file that only you can read'}.`
+  : 'There is no Anthropic API key yet. "xlmc studio key set" adds one.');
+
+const thousands = (n: number) => n.toLocaleString('en-US');
+/** What a run used of the player's Anthropic account. */
+function usageText({ turns, input, output, cacheRead, cacheWrite }: StudioRun['usage']): string {
+  const read = input + cacheRead + cacheWrite;
+  return `The model was asked ${turns} ${turns === 1 ? 'time' : 'times'}: ${thousands(read)} tokens in${cacheRead ? `, ${thousands(cacheRead)} of them from the cache` : ''}, and ${thousands(output)} out.`;
+}
+
+/** A step as a line or two: what the AI is doing, and how it went once that is worth a line. */
+function stepLines(step: StudioStep, before: StudioStep | undefined): string[] {
+  if (step.tool === 'note') return before ? [] : [`· ${step.title}`];
+  const lines = before && before.title === step.title ? [] : [step.title];
+  const ended = step.state !== 'running' && before?.state !== step.state;
+  if (ended && step.result && (step.state === 'failed' || step.tool === 'build' || step.tool === 'test_in_game')) lines.push(`  ${step.result}`);
+  return lines;
+}
+
+const RUN_ENDS: Record<StudioRun['state'], string> = { running: 'The AI is still working on it.', done: 'Done.', failed: "It didn't work out.", stopped: 'It was stopped.' };
+
+/** A run in words: what was asked, what the AI did, and what it said. */
+function runText(run: StudioRun, steps: boolean): string {
+  const seconds = Math.round(((run.ended ?? Date.now()) - run.started) / 1000);
+  return [
+    ...(steps ? [`Asked ${when(run.started)}: ${run.prompt}`, ...run.steps.flatMap((step) => stepLines(step, undefined)), ''] : []),
+    ...(run.answer ? [run.answer, ''] : []),
+    ...(run.error ? [run.error] : []),
+    `${RUN_ENDS[run.state]} ${run.model}, ${seconds < 90 ? `${seconds} s` : duration(seconds)}. ${usageText(run.usage)}`,
+  ].join('\n');
+}
 
 /** How many lines at the start of a batch are already at the end of what was printed. */
 function overlap(printed: LogLine[], batch: LogLine[]): number {
@@ -840,6 +880,108 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
         return { deleted: project.id, name: project.name };
       },
       show: ({ name }) => `Deleted ${name}.`,
+    }),
+    'studio key': command({
+      about: 'Says whether the AI has an Anthropic API key to work with. The key itself is never shown',
+      run: ({ api }) => api.studioKey(),
+      show: keyText,
+    }),
+    'studio key set': command({
+      about: "Gives the AI an Anthropic API key to work with, from console.anthropic.com. The key is typed or pasted when asked for, or piped in. It isn't part of the command, so it stays out of the shell's history",
+      run: async ({ api, io }) => {
+        if (!io.secret) throw new Error("This xlmc can't ask for a key.");
+        const key = await io.secret('Anthropic API key: ');
+        if (!key) throw new UsageError('No key was given.');
+        return api.setStudioKey(key);
+      },
+      show: keyText,
+    }),
+    'studio key check': command({
+      about: 'Asks Anthropic whether the key works and whether the model in the settings is there. This costs nothing',
+      run: async (c) => {
+        const check = await c.api.checkStudioKey();
+        if (!check.ok) c.failed = true;
+        return check;
+      },
+      show: (check) => (check.ok ? `The key works, and ${check.model} is there.` : check.problem ?? "The key doesn't work."),
+    }),
+    'studio key remove': command({
+      about: 'Removes the key from this computer',
+      run: async ({ api }) => {
+        await api.clearStudioKey();
+        return { removed: true };
+      },
+      show: () => 'The key is gone from this computer.',
+    }),
+    'studio ask': command({
+      args: '<project> <request>...',
+      about: 'Has the AI make what is asked for in a project. It writes the files, builds the mod, tries it in the game and fixes what goes wrong, and says what it is doing until it is done. Ctrl+C stops it. This uses the Anthropic API key, and costs what Anthropic charges for it',
+      options: {
+        model: '<model> Another Claude model than the one in the settings, which is studioModel, for this time only',
+        effort: `<effort> How much the AI thinks before it acts: ${STUDIO_EFFORTS.join(', ')}. More is slower and costs more. medium when left out`,
+        'no-wait': 'Come back as soon as it has started. "xlmc studio answer" shows how it is getting on',
+      },
+      run: async (c) => {
+        const [typed = '', ...words] = c.args;
+        const project = await findProject(c.api, typed);
+        const effort = oneOf(c.options.effort, STUDIO_EFFORTS, '--effort');
+        const start = () => c.api.startStudioRun(project.id, words.join(' '), { model: c.options.model, effort });
+        if (c.options['no-wait']) return start();
+
+        let ended: (run: StudioRun) => void = () => {};
+        const over = new Promise<StudioRun>((done) => (ended = done));
+        const seen = new Map<string, StudioStep>();
+        const follow = (event: StudioRunEvent) => {
+          if (event.type === 'run' && event.run.state !== 'running') ended(event.run);
+          if (event.type !== 'step') return;
+          stepLines(event.step, seen.get(event.step.id)).forEach((line) => c.io.err(line));
+          seen.set(event.step.id, event.step);
+        };
+        // What it does before the answer to "start" is here is kept until it is known which run is ours.
+        let ours: string | undefined;
+        const early: StudioRunEvent[] = [];
+        await c.client.watch(['studioRun'], (event) => {
+          if (event.name !== 'studioRun' || event.payload.projectId !== project.id) return;
+          if (!ours) early.push(event.payload);
+          else if (event.payload.runId === ours) follow(event.payload);
+        });
+        const run = await start();
+        c.io.err(`${run.model} is working on ${project.name}. Ctrl+C stops it.`);
+        ours = run.id;
+        early.filter((event) => event.runId === ours).forEach(follow);
+        const calledOff = c.io.interrupted?.(() => {
+          c.io.err('Stopping it.');
+          void c.api.stopStudioRun(project.id).catch(() => {});
+        });
+        const last = await Promise.race([over, c.client.closed.then(() => undefined)]);
+        calledOff?.();
+        if (!last) throw new Error('XLauncher closed before the AI was done.');
+        if (last.state !== 'done') c.failed = true;
+        return last;
+      },
+      show: (run) => (run.state === 'running' ? `${run.model} started on it. "xlmc studio answer" shows how it is getting on.` : runText(run, false)),
+    }),
+    'studio answer': command({
+      args: '<project>',
+      about: 'Shows what the AI was last asked for in a project, what it did and what it said. While it is still working, how far it has got',
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        const run = await c.api.studioRun(project.id);
+        if (run && run.state !== 'done' && run.state !== 'running') c.failed = true;
+        return { name: project.name, run };
+      },
+      show: ({ name, run }) => (run ? runText(run, true) : `The AI hasn't been asked for anything in ${name} yet. "xlmc studio ask" does that.`),
+    }),
+    'studio stop': command({
+      args: '<project>',
+      about: 'Stops the AI that is working on a project. What it made so far stays in the project',
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        const was = (await c.api.studioRun(project.id))?.state === 'running';
+        if (was) await c.api.stopStudioRun(project.id);
+        return { project: project.id, name: project.name, stopped: was };
+      },
+      show: ({ name, stopped }) => (stopped ? `Stopped the AI that was working on ${name}.` : `The AI isn't working on ${name}.`),
     }),
   }],
 
