@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool } from '@shared/types';
 import { describeClass } from './classfile';
+import type { Decompiled } from './decompile';
 import { color, encodePng, enlarge, pngSize } from './png';
 import type { Reference } from './reference';
 
@@ -20,6 +21,8 @@ export interface Workbench {
   test(signal: AbortSignal): Promise<StudioTest>;
   /** What the mod is built against, to look things up in. */
   reference(signal: AbortSignal): Promise<Reference>;
+  /** The Java code of a class the mod is built against, by its path there. Nothing, when there is no such class. */
+  code(path: string, signal: AbortSignal): Promise<Decompiled | undefined>;
 }
 
 export interface ToolResult {
@@ -43,6 +46,8 @@ const OWN = new Set(['project.json', 'ai.json', 'build']);
 /** The most a file can hold that the AI writes or is shown, in bytes. */
 const WRITE_LIMIT = 512 * 1024;
 const READ_LIMIT = 150 * 1024;
+/** Code of the game is read to learn from, a method or two at a time, so less of it is shown at once. */
+const CODE_LIMIT = 48 * 1024;
 const PICTURE_LIMIT = 2 * 1024 ** 2;
 const TEXTURE_SIDE = 512;
 
@@ -385,6 +390,57 @@ const SPECS: Record<StudioTool, Spec> = {
       if (wanted && !shown.length) body = `No line of ${at} has "${find!.trim()}" in it. It has ${count(lines.length, 'line')}.`;
       if (Buffer.byteLength(body) > READ_LIMIT) body = `${body.slice(0, READ_LIMIT)}\n… and more. Say what to find to see only those lines.`;
       return { text: body, result: count(lines.length, 'line') };
+    },
+  },
+
+  read_game_code: {
+    description: "Shows the Java code of a class the mod is built against, with what is inside its methods, which read_game leaves out. Use it to learn how the game itself does what you are about to write: how its furnace counts down, saves and tells its screen, how a chest opens its menu, how a sword does damage. It works for the game, the loader and the instance's other mods. The code is worked out from the compiled class, so comments are missing and a local name can differ from the original. Classes written inside the class are part of what comes back. Lines are numbered. A big class comes back as a list of where its methods start: read one with from_line and to_line.",
+    properties: {
+      path: { type: 'string', description: 'A class, by a path from search_game, such as net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.class, or by its full name.' },
+      find: { type: 'string', description: "Only the lines that have this in them, in any case, each with its number. The way to find where a method or a field is in a big class." },
+      from_line: { type: 'integer', description: 'The first line to read, counted from 1.' },
+      to_line: { type: 'integer', description: 'The last line to read.' },
+    },
+    required: ['path'],
+    title: (input) => `Reading the code of ${typeof input.path === 'string' ? gameName(input.path).slice(0, 60) : 'something'} in the game`,
+    run: async (input, bench, signal) => {
+      const typed = text(input, 'path', 'a class, by a path from search_game or by its full name').trim();
+      const find = optionalText(input, 'find')?.trim().toLowerCase();
+      const [from, to] = [optionalLine(input, 'from_line'), optionalLine(input, 'to_line')];
+      const found = await locate(await bench.reference(signal), typed);
+      if (!found) throw new ToolError(`The mod isn't built against anything at ${typed}. search_game finds what there is.`);
+      if (!found[0].endsWith('.class')) throw new ToolError(`${found[0]} isn't a class. read_game shows it as it is.`);
+      const source = await bench.code(found[0], signal);
+      if (!source) throw new ToolError(`The mod isn't built against anything at ${typed}. search_game finds what there is.`);
+      const name = gameName(source.path);
+      const lines = source.code.replace(/\n$/, '').split('\n');
+      const numbered = (line: string, at: number) => `${at + 1}: ${line}`;
+      if (find) {
+        const hits = lines.flatMap((line, at) => (line.toLowerCase().includes(find) ? [numbered(line, at)] : []));
+        if (!hits.length) return { text: `No line of ${name}'s code has "${find}" in it. It has ${count(lines.length, 'line')}.`, result: 'Nothing found' };
+        const shown = hits.slice(0, 200);
+        return { text: [...shown, ...(hits.length > shown.length ? [`… and ${hits.length - shown.length} more lines.`] : [])].join('\n'), result: count(hits.length, 'line') };
+      }
+      const first = from ?? 1;
+      const last = Math.min(to ?? lines.length, lines.length);
+      if (first > last) throw new ToolError(`${name}'s code has ${lines.length} lines, so there is nothing from line ${first} to ${to ?? lines.length}.`);
+      const part = lines.slice(first - 1, last).map((line, at) => numbered(line, first - 1 + at)).join('\n');
+      if (Buffer.byteLength(part) <= CODE_LIMIT) {
+        const whole = first === 1 && last === lines.length;
+        return { text: whole ? part : `Lines ${first} to ${last} of ${lines.length}:\n${part}`, result: whole ? count(lines.length, 'line') : `Lines ${first} to ${last}` };
+      }
+      if (from !== undefined || to !== undefined) throw new ToolError('That is too much at once. Read fewer lines.');
+      // What starts a method, a constructor or a class inside: a line that ends by opening a block, no deeper than a class inside a class.
+      const starts = lines.flatMap((line, at) => (/^ {3}( {3})?\S.*\{$/.test(line) && !/^\s*(static \{|\{)$/.test(line) ? [numbered(line.replace(/\s*\{$/, ''), at)] : []));
+      const index = starts.slice(0, 400);
+      return {
+        text: [
+          `${name}'s code has ${lines.length} lines, which is too much at once. This is where its methods and the classes inside it start. Read the ones you need with from_line and to_line.`,
+          ...index,
+          ...(starts.length > index.length ? [`… and ${starts.length - index.length} more. find shows where a name is.`] : []),
+        ].join('\n'),
+        result: `${lines.length} lines, shown as a list`,
+      };
     },
   },
 

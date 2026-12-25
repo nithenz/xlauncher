@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { StudioProject } from '../src/shared/types';
-import { exists } from '../src/main/core/files';
 import { javaEnv } from '../src/main/core/java';
 import { paths, setRoot } from '../src/main/core/paths';
+import { ensureDecompiler } from '../src/main/core/studio/decompile';
 import { build, canCompile, ensureCompiler } from '../src/main/core/studio/fabric';
 
 /**
@@ -20,6 +20,8 @@ const KEPT = resolve('node_modules/.cache/xlauncher-tests');
 export interface Kit {
   java: string;
   major: number;
+  /** Whether the decompiler could be fetched too. The tests that read code are skipped without it. */
+  decompiler: boolean;
 }
 
 /** What a program wrote, to whichever output. Java says its version on the error output. */
@@ -37,24 +39,26 @@ export async function kit(): Promise<Kit | undefined> {
   if (!(major >= 17) || !(await canCompile(java))) return undefined;
   // The compiler comes from the network the first time. Without it there is nothing to build with.
   const before = paths.root;
+  let decompiler = false;
   try {
     await setRoot(KEPT);
     await ensureCompiler();
+    decompiler = await ensureDecompiler().then(() => true, () => false);
   } catch {
     return undefined;
   } finally {
     if (before) await setRoot(before);
   }
-  return { java, major };
+  return { java, major, decompiler };
 }
 
-/** Puts the kept compiler where the launcher looks for it under the folder a test works in. */
+/** Puts the kept compiler, and the decompiler, where the launcher looks for them under the folder a test works in. */
 export async function bringCompiler(): Promise<void> {
-  const name = 'ecj-3.47.0.jar';
-  const from = join(KEPT, 'cache', 'studio', name);
-  if (!(await exists(from))) return;
-  await mkdir(join(paths.cache, 'studio'), { recursive: true });
-  await copyFile(from, join(paths.cache, 'studio', name));
+  const from = join(KEPT, 'cache', 'studio');
+  for (const name of (await readdir(from).catch(() => [])).filter((file) => file.endsWith('.jar'))) {
+    await mkdir(join(paths.cache, 'studio'), { recursive: true });
+    await copyFile(join(from, name), join(paths.cache, 'studio', name));
+  }
 }
 
 export async function writeFiles(dir: string, files: Record<string, string>): Promise<void> {

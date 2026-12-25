@@ -28,6 +28,7 @@ import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
 import { work } from './core/studio/agent';
 import { checkKey, openModel } from './core/studio/anthropic';
+import { codeOf } from './core/studio/decompile';
 import * as studioBuild from './core/studio/fabric';
 import { excerpt, judge } from './core/studio/judge';
 import { StudioKeyStore } from './core/studio/key';
@@ -519,9 +520,9 @@ export class Service {
   }
 
   /** Everything a Studio project is built against, for the AI to look things up in. */
-  private async studioReference(project: StudioProject, signal: AbortSignal): Promise<Reference> {
+  private async studioReference(project: StudioProject, signal: AbortSignal): Promise<{ reference: Reference; java: string }> {
     const { prepared, mods } = await this.studioGround(project, signal);
-    return openReference(await studioBuild.libraries(prepared.classpath, mods));
+    return { reference: openReference(await studioBuild.libraries(prepared.classpath, mods)), java: prepared.java };
   }
 
   /** While the AI works on a project, building, trying and deleting it are the AI's to do. */
@@ -554,16 +555,22 @@ export class Service {
       usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     };
     const abort = new AbortController();
-    let reference: Promise<Reference> | undefined;
+    let reference: Promise<{ reference: Reference; java: string }> | undefined;
+    // Read once for the whole run. A try that failed is made again the next time it is asked for.
+    const looked = (signal: AbortSignal) => (reference ??= this.studioReference(project, signal).catch((error) => {
+      reference = undefined;
+      throw error;
+    }));
     const bench: Workbench = {
       project,
       build: (signal) => this.buildStudio(project.id, signal),
       test: (signal) => this.testStudio(project.id, {}, signal),
-      // Read once for the whole run. A try that failed is made again the next time it is asked for.
-      reference: (signal) => (reference ??= this.studioReference(project, signal).catch((error) => {
-        reference = undefined;
-        throw error;
-      })),
+      reference: async (signal) => (await looked(signal)).reference,
+      // On the Java the game runs on, which the instance has for certain.
+      code: async (path, signal) => {
+        const { reference, java } = await looked(signal);
+        return codeOf(reference, path, java, signal);
+      },
     };
     const facts = [
       `Name: ${project.name}`,

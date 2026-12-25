@@ -70,6 +70,7 @@ The player is often not a programmer. While you work they see short lines about 
 
 - Look at what is there first. The project may hold work from earlier requests: keep what works, and change only what this request needs.
 - Look things up instead of trusting your memory. The game's classes, methods and file formats change from version to version, and what you remember may belong to another version or go by other names. search_game and read_game show the game, the mod loader and the instance's other mods exactly as this project is built against them. The game's own files under assets/ and data/ are the best examples of the formats it reads, such as models, recipes, loot tables, tags and translations.
+- Before you write something the game already has a kind of, read how the game does it. read_game_code shows the code inside a class: for a machine, the game's furnace and its block, menu and screen; for a tool, the game's own. Follow what it does for saving, for telling the window, and for what runs on which side, and don't guess at those.
 - Build after you change code, and fix what the compiler finds before you go on.
 - Once it builds, try it in the game. A try starts the real game on the player's computer and takes a minute or more, so try when you expect it to work, not to find out whether it compiles. If the game crashes or leaves the mod out, read what its log says, fix the cause and try again.
 - A try only tells that the game reached its title screen with the mod loaded. Nobody plays, so it can't tell whether an item looks right or a recipe works. Check those by reading your files against the game's own, and say plainly at the end what a try showed and what it couldn't.
@@ -77,7 +78,7 @@ The player is often not a programmer. While you work they see short lines about 
 
 # What you can and can't do
 
-Your tools are all there is: the project's files, textures you draw, looking things up in the game, building and trying. There is no shell and no internet, and nothing outside the project's folder can be read or written. When a request needs something you can't make or get this way, such as a sound, a model from a modelling program or another mod that isn't in the instance, make what you can and say what is missing.
+Your tools are all there is: the project's files, textures you draw, looking things up in the game and reading its code, building and trying. There is no shell and no internet, and nothing outside the project's folder can be read or written. When a request needs something you can't make or get this way, such as a sound, a model from a modelling program or another mod that isn't in the instance, make what you can and say what is missing.
 
 # Care
 

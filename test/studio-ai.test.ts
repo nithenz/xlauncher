@@ -1,18 +1,20 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exists } from '../src/main/core/files';
+import { paths, setRoot } from '../src/main/core/paths';
 import { CutOff, SYSTEM, TRIES, TURNS, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
 import { describeClass } from '../src/main/core/studio/classfile';
+import { codeOf } from '../src/main/core/studio/decompile';
 import { StudioKeyStore } from '../src/main/core/studio/key';
 import { color, encodePng, enlarge, pngSize } from '../src/main/core/studio/png';
 import { openReference } from '../src/main/core/studio/reference';
 import { describeCall, inside, runTool, TOOLS, type Workbench } from '../src/main/core/studio/tools';
 import { runWith } from '../src/shared/studio';
 import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent } from '../src/shared/types';
-import { kit, standIns } from './studio-kit';
+import { bringCompiler, kit, standIns } from './studio-kit';
 
 const java = await kit();
 const made = java && (await standIns(java));
@@ -110,6 +112,7 @@ const bench = (folder: string, more: Partial<Workbench> = {}): Workbench => ({
   build: async () => built,
   test: async () => ({ build: built, outcome: 'loaded', log: [] }),
   reference: async () => openReference(made ? [made.api, made.game] : []),
+  code: async (path, signal) => codeOf(openReference(made ? [made.api, made.game] : []), path, java!.java, signal),
   ...more,
 });
 const never = new AbortController().signal;
@@ -209,6 +212,61 @@ describe('what the AI can reach', () => {
     expect((await runTool('read_game', { path: 'fabric.mod.json' }, at, never)).text).toContain('loader_api');
     expect(await runTool('read_game', { path: 'net.minecraft.Nothing' }, at, never)).toMatchObject({ failed: true });
     expect(() => describeClass(Buffer.from('not a class at all'))).toThrow("isn't a Java class");
+  });
+
+  it('shows the code inside a class of the game, in parts when it is long', async (context) => {
+    if (!made || !java?.decompiler) return context.skip();
+    await setRoot(join(dir, 'data'));
+    await bringCompiler();
+    const at = bench(dir);
+    // By the name code uses, or by the path the search gave.
+    const whole = await runTool('read_game_code', { path: 'game.Main' }, at, never);
+    expect(whole.failed).toBeUndefined();
+    expect(whole.text).toMatch(/^1: package game;/);
+    expect(whole.text).toContain('static void say(String ');
+    // What is inside a method, which the outline leaves out.
+    expect(whole.text).toContain('System.out.println(');
+    expect((await runTool('read_game', { path: 'game.Main' }, at, never)).text).not.toContain('System.out.println(');
+    const total = whole.text.split('\n').length;
+    expect(whole.result).toBe(`${total} lines`);
+
+    const hits = await runTool('read_game_code', { path: 'game/Main.class', find: 'VOID SAY' }, at, never);
+    const line = Number(/^(\d+): /.exec(hits.text)?.[1]);
+    expect(hits.text.split('\n')).toHaveLength(1);
+    const part = await runTool('read_game_code', { path: 'game.Main', from_line: line, to_line: line + 1 }, at, never);
+    expect(part.text.split('\n')).toEqual([`Lines ${line} to ${line + 1} of ${total}:`, expect.stringContaining('static void say('), expect.stringMatching(new RegExp(`^${line + 1}: `))]);
+    expect(await runTool('read_game_code', { path: 'game.Main', find: 'no such thing' }, at, never)).toMatchObject({ result: 'Nothing found' });
+
+    // Worked out once, and kept.
+    const kept = join(paths.cache, 'studio', 'code');
+    expect((await readdir(kept)).filter((name) => name.endsWith('.java'))).toHaveLength(1);
+    expect((await readdir(kept)).some((name) => name.startsWith('work-'))).toBe(false);
+    const again = bench(dir, { code: async (path) => codeOf(openReference([made.api, made.game]), path, join(dir, 'no java here')) });
+    expect((await runTool('read_game_code', { path: 'game.Main' }, again, never)).text).toBe(whole.text);
+
+    expect(await runTool('read_game_code', { path: 'game.Nothing' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('search_game') });
+    expect(await runTool('read_game_code', { path: 'fabric.mod.json' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining("isn't a class") });
+    expect(await runTool('read_game_code', { path: 'game.Main', from_line: total + 5 }, at, never)).toMatchObject({ failed: true });
+    expect(describeCall('read_game_code', { path: 'net.minecraft.world.item.Item' })).toMatchObject({ title: 'Reading the code of Item in the game' });
+  });
+
+  it('shows a long class as a list of where its methods start', async () => {
+    const methods = Array.from({ length: 300 }, (_, n) => `   public int method${n}(int value) {\n      return value + ${n}; // ${'x'.repeat(200)}\n   }\n`);
+    const code = `package big;\n\npublic class Big {\n${methods.join('\n')}\n   static {\n      int x = 1;\n   }\n\n   public static class Inner {\n      void deep() {\n         if (true) {\n         }\n      }\n   }\n}\n`;
+    const at = bench(dir, {
+      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined }),
+      code: async (path) => ({ path, code }),
+    });
+    const listed = await runTool('read_game_code', { path: 'big.Big' }, at, never);
+    expect(listed.failed).toBeUndefined();
+    expect(listed.text).toContain('too much at once');
+    expect(listed.text).toContain('4:    public int method0(int value)');
+    expect(listed.text).toContain('public static class Inner');
+    expect(listed.text).toContain('      void deep()');
+    expect(listed.text).not.toContain('if (true)');
+    expect(listed.text).not.toContain('static {');
+    expect((await runTool('read_game_code', { path: 'big.Big', from_line: 4, to_line: 6 }, at, never)).text).toContain('5:       return value + 0;');
+    expect(await runTool('read_game_code', { path: 'big.Big', from_line: 1, to_line: 1000 }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('fewer lines') });
   });
 
   it('says what a call is doing once it knows enough of it', () => {
