@@ -10,6 +10,8 @@ export interface Reference {
   search(query: string, limit?: number): Promise<{ paths: string[]; total: number }>;
   /** What is at a path. Nothing, when no jar has it. */
   read(path: string): Promise<Buffer | undefined>;
+  /** Every path there is. */
+  names(): Promise<string[]>;
 }
 
 /** Classes the compiler made up, which no code names: the ones without a name of their own, and the notes on modules and packages. */
@@ -57,6 +59,8 @@ export function openReference(jars: string[]): Reference {
       hits.sort((a, b) => a[1] - b[1] || ofTheGame(a[0]) - ofTheGame(b[0]) || a[0].length - b[0].length || (a[0] < b[0] ? -1 : 1));
       return { paths: hits.slice(0, limit).map(([path]) => path), total: hits.length };
     },
+
+    names: async () => [...(await all()).keys()],
 
     async read(path) {
       const jar = (await all()).get(path);

@@ -34,6 +34,7 @@ import { StudioKeyStore } from './core/studio/key';
 import * as studio from './core/studio/projects';
 import { openReference, type Reference } from './core/studio/reference';
 import type { Workbench } from './core/studio/tools';
+import * as visual from './core/studio/visual';
 import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
 
 interface Config {
@@ -901,6 +902,31 @@ export class Service {
     studioRun: async (id) => {
       const project = await studio.getProject(id);
       return this.working.get(project.id)?.run ?? (await studio.pastRuns(project.id)).at(-1) ?? null;
+    },
+
+    studioVisual: async (id) => visual.read(await studio.getProject(id)),
+    studioTexture: async (id, path) => visual.pixels(await studio.getProject(id), path),
+    changeStudioVisual: async (id, change) => {
+      const project = await studio.getProject(id);
+      this.leftToTheAi(project);
+      // A build packs the files as they are at that moment, so they hold still for it.
+      if (this.building.has(project.id)) throw new Error(`${project.name} is being built right now. Change it once that is done.`);
+      const going = visual.removes(change);
+      const done = !going || (await caller.ask(`Remove ${going}?`, `This deletes its files from ${project.name} for good.`, 'Remove'));
+      const made = done ? await visual.change(project, change) : undefined;
+      return { visual: await visual.read(project), made, done };
+    },
+    studioGameItems: async (id) => {
+      const project = await studio.getProject(id);
+      const instance = store.listInstances().find((i) => i.id === project.instanceId);
+      // Only what is on the computer already: a look at a recipe is no reason to download the game, and a build that is going on has the files.
+      if (!instance?.javaMajor || this.building.has(project.id) || this.running.has(instance.id)) return [];
+      const reference = await this.studioReference(project, new AbortController().signal).catch(() => undefined);
+      const items = (await reference?.names().catch(() => undefined)) ?? [];
+      return [...new Set(items.flatMap((name) => {
+        const [, namespace, path] = /^assets\/([a-z0-9_.-]+)\/items\/([a-z0-9_.\/-]+)\.json$/.exec(name) ?? [];
+        return namespace ? [`${namespace}:${path}`] : [];
+      }))].sort();
     },
 
     runtimes: java.listRuntimes,

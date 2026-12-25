@@ -427,6 +427,109 @@ export interface StudioTest {
   log: LogLine[];
 }
 
+/** The kinds of recipe the Visual view can show and change. Others are listed, and left as they are. */
+export const STUDIO_RECIPE_TYPES = ['shaped', 'shapeless', 'smelting', 'blasting', 'smoking', 'campfire_cooking', 'stonecutting'] as const;
+export type StudioRecipeType = (typeof STUDIO_RECIPE_TYPES)[number];
+
+/** A recipe the way the Visual view shows it. Whatever else its file says is kept when it is saved. */
+export interface StudioRecipeForm {
+  type: StudioRecipeType;
+  /**
+   * What goes in, each as an item's id such as minecraft:diamond, or a tag with # in front. Shaped: the nine
+   * places of the grid, row after row, empty ones as ''. Shapeless: up to nine. Every other kind: one.
+   */
+  cells: string[];
+  /** The item that comes out, and how many. */
+  result: string;
+  count: number;
+  /** For what is cooked: how long it takes, in the game's ticks of a 20th of a second, and the experience it gives. */
+  ticks?: number;
+  xp?: number;
+}
+
+/** An item or a block of the mod, found by the files that say how it looks. */
+export interface StudioThing {
+  kind: 'item' | 'block';
+  /** As the game knows it: ruby_mod:ruby. */
+  id: string;
+  /** What the player reads, from the English translations. Missing when there is none. */
+  name?: string;
+  /** Its texture's file in the project, when it has one there. */
+  texture?: string;
+  /** Where its texture belongs when the file is missing, so one can be drawn. */
+  textureAt?: string;
+  /** Whether the mod's code names it. Without that, the game doesn't have it. */
+  inCode: boolean;
+  /** Whether it was added in the Visual view, which can then remove it too. */
+  visual: boolean;
+}
+
+export interface StudioRecipe {
+  /** As the game knows it: ruby_mod:ruby_from_redstone. */
+  id: string;
+  /** Its file, from the project's folder. */
+  path: string;
+  /** Its kind as the file has it: minecraft:crafting_shaped. Empty when the file doesn't say. */
+  kind: string;
+  /** Missing when the Visual view can't show it without losing some of it. Then text is what the file holds. */
+  form?: StudioRecipeForm;
+  text?: string;
+}
+
+export interface StudioTexture {
+  /** Its file, from the project's folder. */
+  path: string;
+  /** As models name it: ruby_mod:item/ruby. */
+  id: string;
+  width: number;
+  height: number;
+  /** The file itself in base64, to show it. Missing when it is too big for that. */
+  png?: string;
+}
+
+/** What a mod has that the Visual view shows: read from the project's files every time, so it is whatever they hold now. */
+export interface StudioVisual {
+  things: StudioThing[];
+  recipes: StudioRecipe[];
+  textures: StudioTexture[];
+  /** Why nothing can be added right now. Missing when it can. */
+  cannotAdd?: string;
+  /** Files that can't be read, each with what is wrong with it. */
+  problems: string[];
+}
+
+/** A picture as its pixels: four bytes for each, red, green, blue and how solid it is, row after row, in base64. */
+export interface StudioPicture {
+  width: number;
+  height: number;
+  rgba: string;
+}
+
+/** The biggest texture the Visual view's editor takes, in pixels on each side. */
+export const STUDIO_EDIT_SIDE = 128;
+
+/** One change made in the Visual view. */
+export type StudioChange =
+  /** What the player reads for an item or a block. */
+  | { type: 'name'; id: string; name: string }
+  /** A texture, drawn anew. The path is one a StudioTexture or a StudioThing gave. */
+  | { type: 'texture'; path: string; picture: StudioPicture }
+  /** A recipe, new or changed. */
+  | { type: 'recipe'; id: string; form: StudioRecipeForm }
+  | { type: 'removeRecipe'; id: string }
+  /** A new item or block with this name, which it gets its id from. */
+  | { type: 'add'; kind: 'item' | 'block'; name: string }
+  /** Takes out an item or a block that was added in the Visual view, with its files. */
+  | { type: 'remove'; id: string };
+
+export interface StudioChanged {
+  visual: StudioVisual;
+  /** The id of what was added. */
+  made?: string;
+  /** False when the person was asked and said no. */
+  done: boolean;
+}
+
 /** The Claude model Studio uses until another is picked in the settings. */
 export const STUDIO_MODEL = 'claude-opus-5-6';
 
@@ -686,6 +789,15 @@ export interface Api {
   /** The run that is going on for a project, or else its last one. Null when the AI never worked on it. */
   studioRun(id: string): Promise<StudioRun | null>;
 
+  /** The mod's items, blocks, recipes and textures, as its files have them right now. */
+  studioVisual(id: string): Promise<StudioVisual>;
+  /** A texture's pixels, to edit them. The path is one a StudioTexture gave. */
+  studioTexture(id: string, path: string): Promise<StudioPicture>;
+  /** Makes one change to the mod's files. Not while the AI works on it. Removing asks first, unless a program calls. */
+  changeStudioVisual(id: string, change: StudioChange): Promise<StudioChanged>;
+  /** The ids of every item the mod can use in a recipe: the game's and those of the instance's mods. Empty until the instance was got ready once. */
+  studioGameItems(id: string): Promise<string[]>;
+
   runtimes(): Promise<Runtime[]>;
   /** The same list, after looking through this computer for Java. Without force, it only looks when the last time is JAVA_RECHECK ago. */
   findRuntimes(force?: boolean): Promise<Runtime[]>;
@@ -714,6 +826,7 @@ export const API_METHODS: (keyof Api)[] = [
   'search', 'project', 'installProject', 'installedProjects',
   'studioProjects', 'createStudioProject', 'deleteStudioProject', 'openStudioProject', 'buildStudioProject', 'testStudioProject',
   'studioKey', 'setStudioKey', 'clearStudioKey', 'checkStudioKey', 'startStudioRun', 'stopStudioRun', 'studioRun',
+  'studioVisual', 'studioTexture', 'changeStudioVisual', 'studioGameItems',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',
   'startSignIn', 'cancelSignIn', 'switchAccount', 'signOut', 'copyText', 'openExternal',
 ];
