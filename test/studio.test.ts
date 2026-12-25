@@ -245,6 +245,92 @@ public class Shine {
     expect((await import('node:fs/promises').then((fs) => fs.stat(all[2]!))).mtimeMs).toBe(kept.getTime());
   });
 
+  it('opens for the compiler what the mod\'s class tweaker opens in the game', async (context) => {
+    if (!java) return context.skip();
+    const { input } = await setup();
+    const vault = await makeJar(java, join(dir, 'vault'), 'vault', {
+      'vault/Vault.java': `package vault;
+public final class Vault {
+    private int gems = 3;
+    public final int size = 9;
+    private Vault() {}
+    private int count(int more) { return gems + more; }
+    final void lock() {}
+    private static final class Key { private Key() {} }
+    static class Door { void open() {} }
+}
+`,
+    });
+    const file = 'src/main/java/studio/ruby_mod/RubyMod.java';
+    const code = await readFile(join(input.dir, file), 'utf8');
+    await writeFile(join(input.dir, file), code.replace('LOGGER.info("ruby_mod is ready");', `vault.Vault v = new vault.Vault();
+        v.gems = v.count(1);
+        v.size = 10;
+        Object key = new vault.Vault.Key();
+        new vault.Vault.Door() { @Override protected void open() {} };
+        LOGGER.info("ruby_mod is ready " + key);`));
+    const mods = [vault];
+    expect((await build({ ...input, mods })).problems.filter((p) => p.error).length).toBeGreaterThan(3);
+
+    const about = 'src/main/resources/fabric.mod.json';
+    await writeFile(join(input.dir, about), JSON.stringify({ ...JSON.parse(await readFile(join(input.dir, about), 'utf8')), accessWidener: 'ruby_mod.classtweaker' }));
+    const tweaker = 'src/main/resources/ruby_mod.classtweaker';
+    await writeFile(join(input.dir, tweaker), `classTweaker v1 official
+# What the mod needs of the vault.
+accessible field vault/Vault gems I
+mutable field vault/Vault size I
+accessible method vault/Vault <init> ()V
+accessible\tmethod\tvault/Vault\tcount\t(I)I   # tabs work too
+accessible class vault/Vault$Key
+accessible method vault/Vault$Key <init> ()V
+extendable method vault/Vault$Door open ()V
+transitive-accessible method vault/Vault$Door <init> ()V
+inject-interface vault/Vault java/lang/Runnable
+`);
+    const built = await build({ ...input, mods });
+    expect(built.problems).toEqual([]);
+    expect(built.jar).toBeDefined();
+    // The opened classes are for the compiler only, and the jar they came from is as it was.
+    const zip = await openZip(built.jar!);
+    expect(zip.names.filter((name) => name.startsWith('vault/'))).toEqual([]);
+    expect(zip.names).toContain('ruby_mod.classtweaker');
+    zip.close();
+    expect(await exists(join(input.dir, 'build', 'widened', 'vault', 'Vault$Key.class'))).toBe(true);
+
+    // What a line gets wrong is said with its line, and what it names that isn't there is remarked on.
+    await writeFile(join(input.dir, tweaker), `classTweaker v1 official
+accessible field vault/Vault gems I
+mutable field vault/Vault size I
+accessible method vault/Vault <init> ()V
+accessible method vault/Vault count (I)I
+accessible class vault/Vault$Key
+accessible method vault/Vault$Key <init> ()V
+extendable method vault/Vault$Door open ()V
+accessible method vault/Vault$Door <init> ()V
+accessible method vault/Vault count (J)I
+accessible class vault/Nothing
+accessible field vault.Vault gems I
+mutable method vault/Vault count (I)I
+accessible method vault/Vault count
+`);
+    const remarked = await build({ ...input, mods });
+    expect(remarked.jar).toBeUndefined();
+    expect(remarked.problems).toEqual([
+      { file: tweaker, line: 12, error: true, text: expect.stringContaining('named with slashes') },
+      { file: tweaker, line: 13, error: true, text: expect.stringContaining('Only a field can be made mutable') },
+      { file: tweaker, line: 14, error: true, text: expect.stringContaining('<class> <name> <descriptor>') },
+      { file: tweaker, line: 10, error: false, text: expect.stringContaining('no such member') },
+      { file: tweaker, line: 11, error: false, text: expect.stringContaining('no class vault/Nothing') },
+    ]);
+    await writeFile(join(input.dir, tweaker), 'accessible class vault/Vault\n');
+    expect((await build({ ...input, mods })).problems[0]).toMatchObject({ file: tweaker, line: 1, error: true, text: expect.stringContaining('classTweaker v1 official') });
+
+    // Without a tweaker the opened classes are gone again, so nothing stale is compiled against.
+    await writeFile(join(input.dir, about), JSON.stringify({ ...JSON.parse(await readFile(join(input.dir, about), 'utf8')), accessWidener: undefined }));
+    expect((await build({ ...input, mods })).jar).toBeUndefined();
+    expect(await exists(join(input.dir, 'build', 'widened'))).toBe(false);
+  }, 30_000);
+
   it('packs a mod that has no code, without a compiler', async () => {
     const project = await createProject({ name: 'Ruby Mod', instanceId: 'x' }, instance());
     await rm(join(project.folder, 'src/main/java'), { recursive: true });

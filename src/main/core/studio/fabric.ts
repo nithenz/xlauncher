@@ -10,6 +10,8 @@ import { ensureFiles } from '../http';
 import { javaEnv } from '../java';
 import { paths } from '../paths';
 import { openZip, writeZip } from '../zip';
+import { openReference } from './reference';
+import { tweakerOf, widen } from './widen';
 
 /**
  * How Studio builds a Fabric mod for Minecraft 26.1 and newer.
@@ -89,11 +91,14 @@ fabric.mod.json: "id" has to stay as it is. What the game starts is listed under
 XLauncher builds the mod itself, without Gradle. All the code is compiled against exactly what the instance runs, which is the game, Fabric Loader and the mods in its mods folder, and packed with the resources into one jar. So:
 - There is no build.gradle, and a library that isn't in the instance can't be added. Fabric API is there only when it is among the instance's mods, which are listed with the request. Without it, do without, or say that the player has to add Fabric API to the instance first.
 - Annotation processors don't run. Mixins work all the same, because no names are changed: list the mixin's config under "mixins" in fabric.mod.json and leave "refmap" out of it. Nothing checks a mixin while building, so check what it targets with read_game. A mistake in one shows only in a try.
-- Access wideners and class tweakers aren't applied while compiling, so code can't use what they open. Use a mixin with @Accessor or @Invoker instead.
+- A class tweaker, which older guides call an access widener, works: it opens private or final classes, methods and fields of the game. Put it in src/main/resources as <mod id>.classtweaker, name it in fabric.mod.json as "accessWidener": "<mod id>.classtweaker", and start it with the line: classTweaker v1 official. After that, one line for each thing: accessible class <class>, accessible method <class> <name> <descriptor>, accessible field <class> <name> <descriptor>, extendable class <class>, extendable method <class> <name> <descriptor>, or mutable field <class> <name> <descriptor>. Classes are written with slashes, and a descriptor is the type as a class file writes it, such as (Lnet/minecraft/world/item/ItemStack;)V or I. A build says when a line names something that isn't there.
 
 Recent versions ask for more than older guides say. Before you add an item or a block, read how the game's own Items and Blocks classes register theirs in this version, and look in assets/minecraft/ at every file one of the game's own items has. Item and block textures are 16 by 16 unless there is a reason for another size.`;
 
 /** Code and other files each have a place for what every side runs and one for what only the game's window does. */
+/** Where the classes go that the mod's class tweaker opened, inside the folder a build works in. Only the compiler reads them. */
+const WIDENED = 'widened';
+
 export const SOURCES = ['src/main/java', 'src/client/java'];
 export const RESOURCES = ['src/main/resources', 'src/client/resources'];
 
@@ -312,7 +317,15 @@ export async function build({ project, dir, java, javaMajor, classpath, mods, ot
   await mkdir(classes, { recursive: true });
   const problems: StudioProblem[] = [];
 
-  problems.push(...(await compile({ dir, folders: SOURCES, classes, options: join(out, 'compiler-options.txt'), java, javaMajor, against: await libraries(classpath, mods), others, signal })));
+  const against = await libraries(classpath, mods);
+  // What the mod's class tweaker opens in the game is opened for the compiler too, in copies it looks at first.
+  const opened = join(out, WIDENED);
+  const resources = new Map<string, string>();
+  for (const from of RESOURCES) for (const name of await filesIn(join(dir, from))) resources.set(name, `${from}/${name}`);
+  const tweaker = await tweakerOf(new Map([...resources].map(([name, at]) => [name, join(dir, at)])));
+  if (tweaker) problems.push(...(await widen({ text: tweaker.text, file: resources.get(tweaker.name)!, reference: openReference(against), into: opened })));
+  else await rm(opened, { recursive: true, force: true });
+  problems.push(...(await compile({ dir, folders: SOURCES, classes, options: join(out, 'compiler-options.txt'), java, javaMajor, against: [...(tweaker ? [opened] : []), ...against], others, signal })));
 
   const files = new Map<string, string>();
   for (const from of [classes, ...RESOURCES.map((r) => join(dir, r))]) for (const name of await filesIn(from)) files.set(name, join(from, name));
@@ -372,7 +385,8 @@ export async function buildTests({ project, dir, java, javaMajor, classpath, mod
   const classes = join(out, 'test-classes');
   await rm(classes, { recursive: true, force: true });
   await mkdir(classes, { recursive: true });
-  const against = [...(await libraries(classpath, mods)), modJar];
+  const opened = join(out, WIDENED);
+  const against = [...((await exists(opened)) ? [opened] : []), ...(await libraries(classpath, mods)), modJar];
   const shared = { dir, java, javaMajor, others, signal };
 
   const problems = await compile({ ...shared, folders: TEST_SOURCES, classes, options: join(out, 'test-compiler-options.txt'), against });

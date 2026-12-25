@@ -138,6 +138,7 @@ export async function checkFiles({ dir, modId, reference }: CheckInput): Promise
       const config = typeof mixin === 'string' ? mixin : isObject(mixin) && typeof mixin.config === 'string' ? mixin.config : undefined;
       if (config && !files.has(config)) remark(at('fabric.mod.json'), `"mixins" lists ${config}, which isn't among the mod's resources. The game crashes when it can't find it.`);
     }
+    if (typeof about.accessWidener === 'string' && !files.has(about.accessWidener)) remark(at('fabric.mod.json'), `"accessWidener" is ${about.accessWidener}, which isn't among the mod's resources. The game crashes when it can't find it.`);
     if (typeof about.icon === 'string' && !files.has(about.icon)) remark(at('fabric.mod.json'), `"icon" is ${about.icon}, which isn't among the mod's resources.`);
   }
 
