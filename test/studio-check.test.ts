@@ -139,6 +139,16 @@ describe("checking a mod's files", () => {
       expect.stringContaining('"mixins" lists ruby.mixins.json'),
       expect.stringContaining('"icon" is assets/ruby/icon.png'),
     ]));
+    const mixed = await check({
+      [`${res}/ruby.mixins.json`]: json({ refmap: 'ruby.refmap.json', mixins: ['ItemMixin'], client: ['ScreenMixin'] }),
+    });
+    expect(mixed.map((p) => p.text)).toEqual([expect.stringContaining('It has no "package"'), expect.stringContaining('"refmap" names a file that only Gradle makes')]);
+    const listed = await check({
+      [`${res}/ruby.mixins.json`]: json({ package: 'studio.ruby.mixin', mixins: ['ItemMixin', 'gone.BlockMixin'], client: ['ScreenMixin'] }),
+      'src/main/java/studio/ruby/mixin/ItemMixin.java': 'package studio.ruby.mixin; class ItemMixin {}',
+      'src/client/java/studio/ruby/mixin/ScreenMixin.java': 'package studio.ruby.mixin; class ScreenMixin {}',
+    });
+    expect(listed).toEqual([expect.objectContaining({ file: `${res}/ruby.mixins.json`, text: expect.stringContaining('"mixins" lists gone.BlockMixin, and there is no studio/ruby/mixin/gone/BlockMixin.java') })]);
     await writeFile(join(dir, PICTURES[0]!), 'not a picture');
     expect((await checkFiles({ dir, modId: 'ruby', reference: GAME })).map((p) => p.text)).toEqual(expect.arrayContaining([expect.stringContaining("isn't a PNG picture")]));
   });

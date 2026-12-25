@@ -137,6 +137,19 @@ export async function checkFiles({ dir, modId, reference }: CheckInput): Promise
     for (const mixin of Array.isArray(about.mixins) ? about.mixins : []) {
       const config = typeof mixin === 'string' ? mixin : isObject(mixin) && typeof mixin.config === 'string' ? mixin.config : undefined;
       if (config && !files.has(config)) remark(at('fabric.mod.json'), `"mixins" lists ${config}, which isn't among the mod's resources. The game crashes when it can't find it.`);
+      // Nothing checks a mixin while building, so at least what its config names has to be there.
+      const mixins = config ? parsed.get(config) : undefined;
+      if (!config || !isObject(mixins)) continue;
+      const home = typeof mixins.package === 'string' ? mixins.package : undefined;
+      if (!home) remark(at(config), 'It has no "package", which says where its mixin classes are. The game crashes without it.');
+      if (typeof mixins.refmap === 'string') remark(at(config), '"refmap" names a file that only Gradle makes, and Studio builds without Gradle. Take the line out: since 26.1 the game\'s names are its real ones, and nothing has to be mapped.');
+      for (const [list, side] of [['mixins', ''], ['client', 'src/client/java'], ['server', '']] as const) {
+        for (const name of Array.isArray(mixins[list]) ? (mixins[list] as Json[]) : []) {
+          if (typeof name !== 'string' || !home) continue;
+          const file = `${`${home}.${name}`.split('$')[0]!.replaceAll('.', '/')}.java`;
+          if (!sources.has(file)) remark(at(config), `"${list}" lists ${name}, and there is no ${file} under ${side || 'src/main/java'}. The game crashes when a mixin it was told about is missing.`);
+        }
+      }
     }
     if (typeof about.accessWidener === 'string' && !files.has(about.accessWidener)) remark(at('fabric.mod.json'), `"accessWidener" is ${about.accessWidener}, which isn't among the mod's resources. The game crashes when it can't find it.`);
     if (typeof about.icon === 'string' && !files.has(about.icon)) remark(at('fabric.mod.json'), `"icon" is ${about.icon}, which isn't among the mod's resources.`);
