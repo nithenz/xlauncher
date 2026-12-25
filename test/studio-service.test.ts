@@ -127,6 +127,12 @@ describe('building', () => {
     const build = await service.program.buildStudioProject(project.id);
     expect(build).toMatchObject({ ok: true, problems: [], file: 'ruby_mod-studio.jar' });
     expect((await readdir(mods)).sort()).toEqual(['notes.txt', 'ruby_mod-studio.jar']);
+    // What is wrong with its other files comes along as remarks, and doesn't keep it from building.
+    await writeFile(join(project.folder, 'src/main/resources/assets/ruby_mod/lang/en_us.json'), '{ "item.ruby_mod.ruby": }');
+    expect(await service.program.buildStudioProject(project.id)).toMatchObject({
+      ok: true, problems: [{ file: 'src/main/resources/assets/ruby_mod/lang/en_us.json', line: 0, error: false, text: expect.stringContaining("isn't valid JSON") }],
+    });
+    await writeFile(join(project.folder, 'src/main/resources/assets/ruby_mod/lang/en_us.json'), '{}');
     expect((await service.program.studioProjects())[0]!.built).toMatchObject({ ok: true });
     expect(events.job?.map((j) => [j.title, j.state])).toEqual(expect.arrayContaining([['Building Ruby Mod', 'running'], ['Building Ruby Mod', 'done']]));
     // The job says which project it builds, so that project's page can show how far it is.

@@ -10,6 +10,8 @@ export interface Reference {
   search(query: string, limit?: number): Promise<{ paths: string[]; total: number }>;
   /** What is at a path. Nothing, when no jar has it. */
   read(path: string): Promise<Buffer | undefined>;
+  /** Whether any jar has something at a path. */
+  has(path: string): Promise<boolean>;
   /**
    * A class together with every class written inside it, the ones without a name too, by their paths.
    * That is what one source file was compiled into. Nothing, when no jar has the class.
@@ -79,6 +81,8 @@ export function openReference(jars: string[]): Reference {
         zip.close();
       }
     },
+
+    has: async (path) => (await all()).has(path),
 
     async family(path) {
       const { found, unnamed } = await (contents ??= load());

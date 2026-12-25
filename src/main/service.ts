@@ -28,6 +28,7 @@ import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
 import { work } from './core/studio/agent';
 import { checkKey, openModel } from './core/studio/anthropic';
+import { checkFiles } from './core/studio/check';
 import { codeOf } from './core/studio/decompile';
 import * as studioBuild from './core/studio/fabric';
 import { excerpt, judge } from './core/studio/judge';
@@ -512,7 +513,11 @@ export class Service {
         const file = built.jar && (await studio.install(built.jar, modsDir, project));
         await studio.markBuilt(project.id, !!file);
         void this.studioChanged();
-        return { ok: !!file, problems: built.problems, file, seconds: Math.round((Date.now() - started) / 100) / 10 };
+        // What the compiler can't see: files that are missing or point at nothing. It never keeps a mod from building.
+        const remarks = await studioBuild.libraries(prepared.classpath, mods)
+          .then((jars) => checkFiles({ dir: project.folder, modId: project.modId, reference: openReference(jars) }))
+          .catch(() => []);
+        return { ok: !!file, problems: [...built.problems, ...remarks], file, seconds: Math.round((Date.now() - started) / 100) / 10 };
       });
     } finally {
       this.building.delete(project.id);

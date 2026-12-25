@@ -93,8 +93,8 @@ XLauncher builds the mod itself, without Gradle. All the code is compiled agains
 Recent versions ask for more than older guides say. Before you add an item or a block, read how the game's own Items and Blocks classes register theirs in this version, and look in assets/minecraft/ at every file one of the game's own items has. Item and block textures are 16 by 16 unless there is a reason for another size.`;
 
 /** Code and other files each have a place for what every side runs and one for what only the game's window does. */
-const SOURCES = ['src/main/java', 'src/client/java'];
-const RESOURCES = ['src/main/resources', 'src/client/resources'];
+export const SOURCES = ['src/main/java', 'src/client/java'];
+export const RESOURCES = ['src/main/resources', 'src/client/resources'];
 
 /**
  * The compiler: Eclipse's, which is one small jar that runs on Java itself. Java's own compiler
@@ -157,7 +157,7 @@ export async function compilerJava(java: string, others: OtherJava[]): Promise<{
 }
 
 /** Every file under a folder, as paths from that folder with forward slashes. Nothing, when the folder isn't there. */
-async function filesIn(dir: string): Promise<string[]> {
+export async function filesIn(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
   return entries.filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/')).sort();
 }

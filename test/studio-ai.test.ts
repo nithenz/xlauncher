@@ -254,7 +254,7 @@ describe('what the AI can reach', () => {
     const methods = Array.from({ length: 300 }, (_, n) => `   public int method${n}(int value) {\n      return value + ${n}; // ${'x'.repeat(200)}\n   }\n`);
     const code = `package big;\n\npublic class Big {\n${methods.join('\n')}\n   static {\n      int x = 1;\n   }\n\n   public static class Inner {\n      void deep() {\n         if (true) {\n         }\n      }\n   }\n}\n`;
     const at = bench(dir, {
-      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined }),
+      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined, has: async () => true }),
       code: async (path) => ({ path, code }),
     });
     const listed = await runTool('read_game_code', { path: 'big.Big' }, at, never);

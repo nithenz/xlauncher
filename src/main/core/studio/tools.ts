@@ -101,10 +101,14 @@ function buildText(build: StudioBuild): string {
   const found = build.problems.map((p) => `${p.file || 'the project'}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`);
   return [
     build.ok ? `It built in ${build.seconds} s, and ${build.file} is in the instance's mods now.` : "It didn't build.",
+    ...(build.ok && found.length ? ["The remarks are about the mod's files: what is missing or points at nothing. They don't keep it from building, but the player would see each one in the game, so fix them unless one is meant."] : []),
     ...found,
   ].join('\n');
 }
-const buildLine = (build: StudioBuild) => (build.ok ? 'It built' : count(build.problems.filter((p) => p.error).length, 'mistake'));
+const buildLine = (build: StudioBuild) => {
+  const [mistakes, remarks] = [build.problems.filter((p) => p.error).length, build.problems.filter((p) => !p.error).length];
+  return build.ok ? `It built${remarks ? `, with ${count(remarks, 'remark')}` : ''}` : count(mistakes, 'mistake');
+};
 
 const OUTCOMES: Record<StudioOutcome, [line: string, told: string]> = {
   loaded: ['The mod loaded', 'loaded: the game got to its title screen with the mod in its list of mods, and nothing crashed. Nobody played, so this says nothing yet about how the mod does in a world.'],
@@ -445,7 +449,7 @@ const SPECS: Record<StudioTool, Spec> = {
   },
 
   build: {
-    description: "Compiles the project's code against exactly what the instance runs and packs it with its other files into the mod, which goes into the instance. It takes seconds, and answers with what the compiler found: each mistake with its file and line. Build after you change code, and fix what it finds before you try the mod in the game.",
+    description: "Compiles the project's code against exactly what the instance runs and packs it with its other files into the mod, which goes into the instance. It takes seconds, and answers with what the compiler found: each mistake with its file and line. It also looks through the mod's other files and remarks on what a player would notice: an item or block without a model, a texture or a name, a block that drops nothing, a recipe or tag that names something that isn't there, JSON that can't be read. Build after you change code, and fix what it finds before you try the mod in the game.",
     properties: {},
     required: [],
     title: () => 'Building the mod',
