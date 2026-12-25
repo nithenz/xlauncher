@@ -53,6 +53,8 @@ const READ_LIMIT = 150 * 1024;
 const CODE_LIMIT = 48 * 1024;
 const PICTURE_LIMIT = 2 * 1024 ** 2;
 const TEXTURE_SIDE = 512;
+/** How many lines a search of the project shows. */
+const SEARCH_LIMIT = 100;
 
 /**
  * Turns a path the AI named into a real one inside the project. Refuses whatever points anywhere
@@ -213,6 +215,35 @@ const SPECS: Record<StudioTool, Spec> = {
         text: files.length ? files.map((file) => `${file.name}  ${file.size}`).join('\n') : 'The project has no files yet.',
         result: count(files.length, 'file'),
       };
+    },
+  },
+
+  search_files: {
+    description: "Finds text in the project's own files and answers with each line that has it, as file:line: text. Use it to find where something is named or used before you change it: every place an item's id appears, every use of a method. It reads text files only, and takes the text as it is, not as a pattern.",
+    properties: {
+      text: { type: 'string', description: 'What to find, in any case, such as ruby_block or getBurnTime.' },
+      under: { type: 'string', description: "Only files whose path starts with this, such as src/main/java or src/main/resources/data. Leave out to search everything." },
+    },
+    required: ['text'],
+    title: (input) => `Looking for ${typeof input.text === 'string' ? input.text.trim().slice(0, 60) : 'something'} in the mod's files`,
+    run: async (input, { project }) => {
+      const wanted = text(input, 'text', 'what to find').trim().toLowerCase();
+      if (!wanted) throw new ToolError('text is empty. It is what to find.');
+      const under = optionalText(input, 'under')?.trim().replace(/^\.\//, '').replace(/\/+$/, '');
+      const files = (await listing(project.folder)).filter((file) => !under || file.name === under || file.name.startsWith(`${under}/`));
+      const hits: string[] = [];
+      let total = 0;
+      for (const file of files) {
+        if (file.size > WRITE_LIMIT * 2) continue;
+        const data = await readFile(join(project.folder, file.name)).catch(() => undefined);
+        if (!data || !isText(data)) continue;
+        for (const [at, line] of data.toString('utf8').split('\n').entries()) {
+          if (!line.toLowerCase().includes(wanted)) continue;
+          if (++total <= SEARCH_LIMIT) hits.push(`${file.name}:${at + 1}: ${line.trim().slice(0, 240)}`);
+        }
+      }
+      if (!total) return { text: `No file${under ? ` under ${under}` : ' of the project'} has "${wanted}" in it.`, result: 'Nothing found' };
+      return { text: [...hits, ...(total > hits.length ? [`… and ${total - hits.length} more lines. Add to the text, or name a folder, to narrow it down.`] : [])].join('\n'), result: count(total, 'line') };
     },
   },
 

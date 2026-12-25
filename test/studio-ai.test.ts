@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exists } from '../src/main/core/files';
 import { paths, setRoot } from '../src/main/core/paths';
-import { CutOff, SYSTEM, TRIES, TURNS, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
+import { CutOff, NOTES, SYSTEM, TRIES, TURNS, WORLD_TRIES, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
 import { describeClass } from '../src/main/core/studio/classfile';
 import { codeOf } from '../src/main/core/studio/decompile';
 import { CHAPTERS } from '../src/main/core/studio/guides';
@@ -576,5 +576,50 @@ describe('the loop', () => {
     expect(eager.asked).toHaveLength(TURNS);
     expect(run).toMatchObject({ state: 'failed', error: expect.stringContaining(`wasn't done after ${TURNS} rounds`), usage: { turns: TURNS } });
     expect(run.steps.filter((step) => step.outcome === 'crashed')).toHaveLength(TRIES);
+  });
+
+  it('tests in a world only so often, and is told once when its rounds run out', async () => {
+    let worlds = 0;
+    const counting = bench(dir, { worldTest: async () => (worlds++, { build: built, outcome: 'failed', tests: [{ name: 'a', ok: false, required: true }], problems: [], log: [] }) });
+    const eager = scripted(() => answer([call(`c${Math.random()}`, 'test_in_world')]));
+    await start(dir, eager, { bench: counting }).done;
+    expect(worlds).toBe(WORLD_TRIES);
+    expect(results(eager.asked[WORLD_TRIES + 1]!)[0]).toMatchObject({ failed: true, text: expect.stringContaining(`tested in a world ${WORLD_TRIES} times`) });
+    // Eight rounds before the end it is told to write down where it is, and only then.
+    const told = eager.asked.at(-1)!.messages.flatMap((message) => (Array.isArray(message.content) ? message.content : [])).filter((block) => block.type === 'text' && block.text.includes('rounds left'));
+    expect(told).toEqual([expect.objectContaining({ text: expect.stringContaining(`You have 8 rounds left in this request.`) })]);
+    expect((told[0] as { text: string }).text).toContain(NOTES);
+  });
+
+  it("is shown its own notes from earlier requests at the start, and can search the project's files", async () => {
+    await mkdir(join(dir, 'src/main/java/studio/ruby'), { recursive: true });
+    await writeFile(join(dir, 'src/main/java/studio/ruby/Ruby.java'), 'package studio.ruby;\npublic class Ruby {\n    static final String GEM = "ruby_gem";\n}\n');
+    await writeFile(join(dir, 'src/main/java/studio/ruby/Other.java'), 'class Other { String id = "RUBY_GEM"; }\n');
+    await writeFile(join(dir, 'project.json'), '{ "note": "ruby_gem" }');
+    const without = scripted(() => answer([words('Done.')]));
+    await start(dir, without).done;
+    expect(without.asked[0]!.messages[0]!.content).not.toContain('<notes>');
+
+    await writeFile(join(dir, NOTES), 'The gem is ruby:ruby_gem. The crusher is not done.\n');
+    const model = scripted(() => answer([words('Done.')]));
+    await start(dir, model).done;
+    const first = model.asked[0]!.messages[0]!.content as string;
+    expect(first).toContain('<notes>');
+    expect(first).toContain('The crusher is not done.');
+    expect(first.indexOf('<notes>')).toBeLessThan(first.indexOf('<request>'));
+    expect(SYSTEM).toContain(NOTES);
+
+    const at = bench(dir);
+    const found = await runTool('search_files', { text: 'Ruby_Gem' }, at, never);
+    expect(found.text.split('\n')).toEqual([
+      'NOTES.md:1: The gem is ruby:ruby_gem. The crusher is not done.',
+      'src/main/java/studio/ruby/Other.java:1: class Other { String id = "RUBY_GEM"; }',
+      'src/main/java/studio/ruby/Ruby.java:3: static final String GEM = "ruby_gem";',
+    ]);
+    expect(found.result).toBe('3 lines');
+    expect((await runTool('search_files', { text: 'ruby_gem', under: 'src/main/java/studio/ruby/Ruby.java' }, at, never)).result).toBe('1 line');
+    expect(await runTool('search_files', { text: 'emerald', under: 'src/' }, at, never)).toMatchObject({ result: 'Nothing found', text: expect.stringContaining('under src') });
+    expect(await runTool('search_files', { text: '  ' }, at, never)).toMatchObject({ failed: true });
+    expect(describeCall('search_files', { text: 'ruby_gem' })).toMatchObject({ title: "Looking for ruby_gem in the mod's files" });
   });
 });

@@ -60,6 +60,12 @@ export const WORLD_TRIES = 25;
 /** How often in a row an answer may fail to arrive whole before the run gives up. */
 const CUT_OFFS = 2;
 const NOTE_LENGTH = 600;
+/** Where the AI keeps what it wants to know the next time, in the project's folder. */
+export const NOTES = 'NOTES.md';
+/** The most of its notes that the AI is shown at the start. They are meant to be a page. */
+const NOTES_LENGTH = 6000;
+/** With this many rounds left, the AI is told to write down where it is and wrap up. */
+const WRAP_UP = 8;
 
 /** The same for every project and every request, so that Anthropic can keep it in its cache. What differs comes after it. */
 export const SYSTEM = `You are the AI in Studio, the part of XLauncher, a Minecraft launcher, where a player describes something for the game and gets it made. The player has asked for something in one of their projects. You make it: you write the project's files, build it, try it in the game, read what went wrong and fix it, until what they asked for is done.
@@ -78,6 +84,7 @@ The player is often not a programmer. While you work they see short lines about 
 - Once it builds, try it in the game. A try starts the real game on the player's computer and takes a minute or more, so try when you expect it to work, not to find out whether it compiles. If the game crashes or leaves the mod out, read what its log says, fix the cause and try again.
 - What does something in a world gets a test in a world: a machine, a block that holds things, anything that ticks. Write a test under src/test/java that sets the scene up and says what has to come true, and run it with test_in_world. Do this before the try in the game, because it is quicker and tells you more. When test_in_world says that Fabric API or the player's agreement is missing, go on without it and say so at the end.
 - A try only tells that the game reached its title screen with the mod loaded. Nobody plays, so it can't tell whether an item looks right or a recipe works. Check those by reading your files against the game's own, and say plainly at the end what a try showed and what it couldn't.
+- Keep notes for the next request in NOTES.md, in the project's folder, because you won't remember this one. Before you finish, write there what the mod has and how its parts are named, what you decided and why, and what is left to do or known not to work. Keep it under a page and rewrite it instead of adding to it. You are shown it at the start of every request.
 - You are done when the request is made and the last try loaded. If you can't get there, stop and say what stands in the way. Don't try the same thing again and again.
 
 # What you can and can't do
@@ -131,11 +138,13 @@ async function brief({ run, bench, facts, earlier, signal }: Work): Promise<stri
         ? `   You answered: ${past.answer.trim().slice(0, 1500)}`
         : "   That run didn't finish, so what it left in the project may be half done.",
     ].join('\n'));
+  const notes = await runTool('read_file', { path: NOTES }, bench, signal);
   return [
     '<project>',
     ...facts,
     files.text,
     '</project>',
+    ...(notes.failed || !notes.text.trim() ? [] : ['', '<notes>', `What you wrote down in ${NOTES} during earlier requests, for yourself. The files are what counts: they may have changed since.`, notes.text.trim().slice(0, NOTES_LENGTH), '</notes>']),
     ...(before.length ? ['', '<earlier_requests>', 'What this project was asked for before, the oldest first. The files are what counts: they may have changed since.', ...before, '</earlier_requests>'] : []),
     '',
     '<request>',
@@ -326,7 +335,10 @@ export async function work(job: Work): Promise<void> {
       }
       // Calls that were shown but that nothing came of: the ones made before Anthropic passed the request on.
       for (const step of arriving.values()) end(step, { state: 'failed', result: 'Not carried out' });
-      messages.push({ role: 'assistant', content: kept as Sent }, { role: 'user', content: results });
+      // Near the end the AI is told so once, so that the next request can carry on where this one stops.
+      const left = TURNS - turn - 1;
+      const warned = left === WRAP_UP ? [{ type: 'text' as const, text: `You have ${left} rounds left in this request. Bring what you are doing to a state that builds, write into ${NOTES} what is done and what is left, and then tell the player where things stand. They can ask again to carry on.` }] : [];
+      messages.push({ role: 'assistant', content: kept as Sent }, { role: 'user', content: [...results, ...warned] });
     }
     finish('failed', `The AI wasn't done after ${TURNS} rounds, so it was stopped. What it made so far is in the project: ask again to carry on from there.`);
   } catch (error) {
