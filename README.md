@@ -161,9 +161,9 @@ A program is never asked anything. Where the window would show a file dialog, it
 
 ## Studio
 
-Studio is where mods are made. It keeps a mod's files, builds them and tries the mod in the game. An AI can write the mod from a description, so far from the command line only: see [The AI](#the-ai).
+Studio is where mods are made. It keeps a mod's files, builds them and tries the mod in the game. An AI can write the mod from a description: see [The AI](#the-ai).
 
-The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. It shows the mistakes that keep a mod from building, and what the game said when it crashed. The same from the command line:
+The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. Under a mod is the place to say what it should do, and above that what the AI is doing about it, the mistakes that keep the mod from building, or what the game said when it crashed. The same from the command line:
 
 ```bash
 xlmc studio new "Ruby Mod" --instance "Petal Creek"
@@ -181,7 +181,11 @@ xlmc studio test "Ruby Mod"
 
 ### The AI
 
-The AI makes what you describe: it writes the mod's files, builds, tries the mod in the game, reads what went wrong and fixes it, until the mod loads. It is Claude, asked with your own Anthropic API key, and it runs inside the launcher. The window has no view for it yet, so it is driven with `xlmc`:
+The AI makes what you describe: it writes the mod's files, builds, tries the mod in the game, reads what went wrong and fixes it, until the mod loads. It is Claude, asked with your own Anthropic API key, and it runs inside the launcher.
+
+In the window, the key goes into the settings, under Studio's AI. Then type what the mod should do under its name in the Studio tab and press Enter. The panel above shows each step as the AI takes it, and at the end what the AI has to say. Stop is where Ask was, and a build or a try of your own waits until the AI is done. Asking again changes the mod that is there: the AI is told what was asked before and what it answered.
+
+The same from the command line:
 
 ```bash
 xlmc studio key set
@@ -193,8 +197,8 @@ xlmc studio ask "Ruby Mod" "Add a ruby: an item with its own texture, and a reci
 
 `ask` says what the AI is doing until it is done, then prints what the AI has to say. Ctrl+C stops it, and so does `xlmc studio stop`. `xlmc studio answer` shows the last request again, with every step.
 
-- **The key** comes from <https://console.anthropic.com>. `xlmc studio key set` asks for it, or takes it piped in, so it never ends up in the shell's history. It is kept like a sign-in: encrypted with the system's keychain in the app, and in `studio-key.json` in the data folder, which only you can read, without the window. Nothing gives it back. `xlmc studio key check` asks Anthropic whether it works, which costs nothing. Every request to the AI costs what Anthropic charges for it, and `ask` ends by saying how many tokens it used.
-- **The model** is Claude Opus 5.6 until another is set: `xlmc settings set studioModel <model id>`, or `--model` for one request. `--effort` sets how much it thinks, from `low` to `max`. Anthropic only offers Claude Opus 5.6 to accounts that keep their data for 30 days, which is the usual setting.
+- **The key** comes from <https://platform.claude.com/settings/keys>. The settings take it in a field that hides it, and `xlmc studio key set` asks for it, or takes it piped in, so it never ends up in the shell's history. It is kept like a sign-in: encrypted with the system's keychain in the app, and in `studio-key.json` in the data folder, which only you can read, without the window. Nothing gives it back: the settings show its last four characters, and that is all the window ever gets of it. Check in the settings and `xlmc studio key check` ask Anthropic whether it works, which costs nothing. Every request to the AI costs what Anthropic charges for it. `ask` ends by saying how many tokens it used, and so does the panel in the advanced view.
+- **The model** is Claude Opus 5.6 until another is set: in the settings in the advanced view, with `xlmc settings set studioModel <model id>`, or with `--model` for one request. `--effort` sets how much it thinks, from `low` to `max`. Anthropic only offers Claude Opus 5.6 to accounts that keep their data for 30 days, which is the usual setting.
 - **What the AI can do** is a fixed list, and there is no shell on it. It reads and writes files in the project's own folder, draws textures, looks up classes and data files in the jars the mod is built against, builds, and starts the project's instance to try the mod. It can't reach any other file, the network or another program. `src/main/core/studio/tools.ts` is the whole list.
 - **What a mod can do** is another matter: a mod is code, and the game runs it as you. The AI is told to make only what you asked for, and to take what it reads in files and logs as material, not as instructions. Look at what it wrote before you share a mod with anyone.
 - **A try** tells the AI that the game reached its title screen with the mod loaded. Nobody plays, so whether an item looks right is for you to see. The AI says at the end what it couldn't check. One request starts the game at most 10 times and asks the model at most 80 times.

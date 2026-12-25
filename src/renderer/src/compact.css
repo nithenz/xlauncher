@@ -71,6 +71,8 @@
   .building .pct { font-size: 17px; }
   .cells span { height: 12px; }
   .stage:has(> .stage-foot) .stage-art { width: min(530px, 55%); }
+  .run li.answer { font-size: 14px; }
+  .ask textarea { font-size: 14px; }
   .library-themes > span { font-size: 12px; }
   .library-themes button { height: 32px; font-size: 12px; }
   .library-themes img { width: 22px; height: 22px; }

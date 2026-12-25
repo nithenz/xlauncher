@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
-import { JAVA_RECHECK, LIBRARY_THEMES, type Instance, type Runtime, type Settings as SettingsType } from '@shared/types';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { JAVA_RECHECK, LIBRARY_THEMES, STUDIO_MODELS, type Instance, type Runtime, type Settings as SettingsType, type StudioKeyCheck } from '@shared/types';
 import { xl } from '../api';
 import { bytes } from '../format';
 import { attempt, saveSettings, toast, useStore } from '../store';
@@ -145,6 +145,7 @@ export function Settings() {
               <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setSigningIn(true)}>Add account</button>
             )}
           </section>
+          <StudioAi />
           <p className="dim fine" style={{ marginTop: 'auto' }}>XLauncher {version}. Not affiliated with Mojang or Microsoft.</p>
         </div>
 
@@ -219,6 +220,92 @@ export function Settings() {
         </div>
       </div>
     </main>
+  );
+}
+
+const modelName = (id: string) => STUDIO_MODELS.find(([model]) => model === id)?.[1] ?? id;
+
+/** The key that lets Studio's AI work on the player's own Anthropic account, and which model it works with. The key is never shown again. */
+function StudioAi() {
+  const model = useStore((s) => s.settings.studioModel);
+  const advanced = useAdvanced();
+  const [key, reload] = useLoad(() => xl.studioKey(), []);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState<StudioKeyCheck>();
+  // What Anthropic said is about the key and the model as they were then.
+  useEffect(() => setChecked(undefined), [model, key?.hint]);
+  // Whoever was sent here for a key finds the place for it in view, ready to paste into.
+  const wanted = useStore((s) => s.route.page === 'settings' && s.route.show === 'ai');
+  const field = useRef<HTMLInputElement>(null);
+  const missing = key?.set === false;
+  useEffect(() => {
+    if (!wanted || !missing) return;
+    field.current?.focus();
+    field.current?.scrollIntoView({ block: 'center' });
+  }, [wanted, missing]);
+
+  const during = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    await work();
+    setBusy(false);
+  };
+  const save = () => during(async () => {
+    if (!(await attempt(xl.setStudioKey(typed.trim())))) return;
+    // Nothing keeps what was typed, here or anywhere else in the window.
+    setTyped('');
+    reload();
+  });
+  const models = STUDIO_MODELS.some(([id]) => id === model) ? STUDIO_MODELS : [...STUDIO_MODELS, [model, model] satisfies [string, string]];
+
+  return (
+    <section>
+      <h2>Studio's AI</h2>
+      {key?.set ? (
+        <div>
+          <div className="person">
+            <div className="grow">
+              <p className="mono">sk-ant-{key.hint}</p>
+              <p>Anthropic API key, kept {key.kept === 'keychain' ? "in this computer's keychain" : 'in a file only you can read'}</p>
+            </div>
+            <button type="button" className="btn" disabled={busy} onClick={() => void during(async () => setChecked(await attempt(xl.checkStudioKey())))}>Check</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void during(async () => {
+              await attempt(xl.clearStudioKey());
+              reload();
+            })}>Remove</button>
+          </div>
+          {checked && (
+            <p className={`fine ${checked.ok ? 'mid' : 'bad'}`} role="status" style={{ marginTop: 10 }}>
+              {checked.ok ? `Anthropic takes the key, and it can use ${modelName(checked.model)}.` : checked.problem}
+            </p>
+          )}
+        </div>
+      ) : key && (
+        <>
+          <p className="mid">
+            The AI that writes mods in Studio is Claude, on your own Anthropic account. It needs an API key from there, and each request costs what Anthropic charges for it.{' '}
+            <button type="button" className="link" onClick={() => void attempt(xl.openExternal('https://platform.claude.com/settings/keys'))}>Get a key</button>
+          </p>
+          <form className="pair" onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}>
+            <input
+              ref={field} type="password" className="field mono fine" aria-label="Anthropic API key" placeholder="sk-ant-…" autoComplete="off" spellCheck={false}
+              value={typed} onChange={(e) => setTyped(e.target.value)}
+            />
+            <button type="submit" className="btn" disabled={busy || !typed.trim()}>Save</button>
+          </form>
+        </>
+      )}
+      {/* A detail, unless another one than the usual was picked. */}
+      {(advanced || model !== STUDIO_MODELS[0]![0]) && (
+        <div className="pair">
+          <label htmlFor="set-model">Model</label>
+          <Select id="set-model" className="small" value={model} choices={models.map(([value, label]) => ({ value, label }))} onChange={(studioModel) => saveSettings({ studioModel })} />
+        </div>
+      )}
+    </section>
   );
 }
 

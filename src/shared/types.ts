@@ -430,6 +430,14 @@ export interface StudioTest {
 /** The Claude model Studio uses until another is picked in the settings. */
 export const STUDIO_MODEL = 'claude-opus-5-6';
 
+/** The most that can be asked of the AI at once, in characters. */
+export const STUDIO_PROMPT_LIMIT = 8000;
+
+/** The models the settings offer. Any other id that Anthropic knows works too, set with xlmc. */
+export const STUDIO_MODELS: [id: string, name: string][] = [
+  ['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-fable-5-2', 'Claude Fable 5.2'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6'], ['claude-haiku-5-5', 'Claude Haiku 5.5'],
+];
+
 /** How much the AI thinks before it acts. More is slower and costs more, and isn't always better. */
 export const STUDIO_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type StudioEffort = (typeof STUDIO_EFFORTS)[number];
