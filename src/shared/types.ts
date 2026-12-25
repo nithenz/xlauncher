@@ -497,7 +497,7 @@ export interface StudioKeyCheck {
 
 /** What the AI can do. It has no shell: this list is all of it. */
 export const STUDIO_TOOLS = [
-  'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'draw_texture', 'search_game', 'read_game', 'read_game_code', 'build', 'test_in_game', 'test_in_world',
+  'read_guide', 'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'draw_texture', 'search_game', 'read_game', 'read_game_code', 'build', 'test_in_game', 'test_in_world',
 ] as const;
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
 

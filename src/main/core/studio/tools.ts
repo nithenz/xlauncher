@@ -4,6 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool, StudioWorldOutcome, StudioWorldTest } from '@shared/types';
 import { describeClass } from './classfile';
 import type { Decompiled } from './decompile';
+import { CHAPTERS, chapterList } from './guides';
 import { color, encodePng, enlarge, pngSize } from './png';
 import type { Reference } from './reference';
 
@@ -188,6 +189,19 @@ async function locate(reference: Reference, typed: string): Promise<[path: strin
 }
 
 const SPECS: Record<StudioTool, Spec> = {
+  read_guide: {
+    description: `Reads a chapter of Studio's guide: what a kind of thing is made of, in which order to make its parts, which of the game's own classes to read first, what to test, and what has tripped mods up before. Read the chapter before you start on something it covers. It saves most of the mistakes. The chapters:\n${chapterList()}`,
+    properties: { chapter: { type: 'string', description: `The name of a chapter: ${Object.keys(CHAPTERS).join(', ')}.` } },
+    required: ['chapter'],
+    title: (input) => `Reading the guide on ${typeof input.chapter === 'string' ? input.chapter.trim().replaceAll('_', ' ').slice(0, 40) : 'something'}`,
+    run: async (input) => {
+      const name = text(input, 'chapter', 'the name of a chapter').trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const chapter = Object.hasOwn(CHAPTERS, name) ? CHAPTERS[name] : undefined;
+      if (!chapter) throw new ToolError(`There is no chapter called ${name}. The chapters:\n${chapterList()}`);
+      return { text: chapter.text, result: chapter.about };
+    },
+  },
+
   list_files: {
     description: "Lists the files of the mod's project, each with its size in bytes. Start with this when you haven't seen the project yet in this conversation, so you know what is there before you change it.",
     properties: {},

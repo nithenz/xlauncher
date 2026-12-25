@@ -8,6 +8,7 @@ import { paths, setRoot } from '../src/main/core/paths';
 import { CutOff, SYSTEM, TRIES, TURNS, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
 import { describeClass } from '../src/main/core/studio/classfile';
 import { codeOf } from '../src/main/core/studio/decompile';
+import { CHAPTERS } from '../src/main/core/studio/guides';
 import { StudioKeyStore } from '../src/main/core/studio/key';
 import { color, encodePng, enlarge, pngSize } from '../src/main/core/studio/png';
 import { openReference } from '../src/main/core/studio/reference';
@@ -303,6 +304,26 @@ describe('what the AI can reach', () => {
     // What stands in the way is told as it is, for the AI to pass on.
     const refused = await runTool('test_in_world', {}, bench(dir, { worldTest: async () => { throw new Error('Add Fabric API to the instance first.'); } }), never);
     expect(refused).toMatchObject({ failed: true, text: 'Add Fabric API to the instance first.' });
+  });
+
+  it('hands out a chapter of the guide by its name, and says which there are', async () => {
+    const at = bench(dir);
+    const machine = await runTool('read_guide', { chapter: 'Machine' }, at, never);
+    expect(machine.failed).toBeUndefined();
+    expect(machine.text).toMatch(/^# A machine with a screen/);
+    expect(machine.text).toContain('AbstractFurnaceBlockEntity');
+    expect((await runTool('read_guide', { chapter: 'recipe type' }, at, never)).text).toMatch(/^# A recipe type/);
+    const none = await runTool('read_guide', { chapter: 'rockets' }, at, never);
+    expect(none).toMatchObject({ failed: true, text: expect.stringContaining('machine: ') });
+    // Every chapter is offered to the model by name, sends it to the game's own code, and stays short enough to read whole.
+    const told = TOOLS.find((tool) => tool.name === 'read_guide')!.description!;
+    for (const [name, chapter] of Object.entries(CHAPTERS)) {
+      expect(told).toContain(`${name}: ${chapter.about}`);
+      expect(chapter.text).toContain('read_game');
+      expect(chapter.text.length).toBeLessThan(6000);
+      expect(name).toMatch(/^[a-z_]+$/);
+    }
+    expect(describeCall('read_guide', { chapter: 'armor_and_tools' })).toMatchObject({ title: 'Reading the guide on armor and tools' });
   });
 
   it('says what a call is doing once it knows enough of it', () => {
