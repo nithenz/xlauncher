@@ -1,4 +1,5 @@
-import { decodePng, enlarge, type Picture } from './png';
+import { enlarge, type Picture } from './png';
+import { readPng } from './unpng';
 
 /**
  * Draws a block or item model as the game's inventory shows it, without the game: the boxes of the
@@ -134,7 +135,7 @@ export async function previewModel(model: string, read: Read): Promise<Preview |
     if (before) return before;
     const [namespace, path] = id(now);
     const data = await read(`assets/${namespace}/textures/${path}.png`);
-    let picture = data && decodePng(data);
+    let picture = data && readPng(data);
     if (!picture) {
       notes.push(`The texture ${now} ${data ? "can't be read as a PNG" : `isn't there: there is no assets/${namespace}/textures/${path}.png`}. The game shows purple and black in its place.`);
       picture = MISSING;

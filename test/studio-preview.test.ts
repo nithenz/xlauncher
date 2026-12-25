@@ -1,6 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { decodePng, encodePng, type Picture } from '../src/main/core/studio/png';
+import { encodePng, type Picture } from '../src/main/core/studio/png';
+import { readPng } from '../src/main/core/studio/unpng';
 import { previewModel } from '../src/main/core/studio/preview';
 
 const solid = (r: number, g: number, b: number, a = 255): Buffer => encodePng({ width: 2, height: 2, rgba: new Uint8Array([r, g, b, a, r, g, b, a, r, g, b, a, r, g, b, a]) });
@@ -21,8 +22,8 @@ const WORLD = {
 describe('reading a PNG', () => {
   it('gets back the pixels that were written', () => {
     const picture = { width: 3, height: 2, rgba: new Uint8Array([1, 2, 3, 255, 4, 5, 6, 128, 7, 8, 9, 0, 10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255]) };
-    expect(decodePng(encodePng(picture))).toEqual(picture);
-    expect(decodePng(Buffer.from('not a picture, however long it is made to look'))).toBeUndefined();
+    expect(readPng(encodePng(picture))).toEqual(picture);
+    expect(readPng(Buffer.from('not a picture, however long it is made to look'))).toBeUndefined();
   });
 
   it('reads a palette, and rows that were filtered', () => {
@@ -44,7 +45,7 @@ describe('reading a PNG', () => {
       // The second row says "the same as the one above".
       chunk('IDAT', deflateSync(Buffer.from([0, 0b00011000, 2, 0]))), chunk('IEND', Buffer.alloc(0)),
     ]);
-    const read = decodePng(png)!;
+    const read = readPng(png)!;
     expect(at(read, 0, 0)).toEqual([255, 0, 0, 255]);
     expect(at(read, 1, 0)).toEqual([0, 255, 0, 0]);
     expect(at(read, 2, 0)).toEqual([0, 0, 255, 255]);
