@@ -2,7 +2,7 @@ import { CHOICES, settingFits } from '@shared/settings';
 import {
   EVENTS, LOADER_NAMES, LOADERS, SCENES, STUDIO_EFFORTS, WINDOW_SIZE,
   type Api, type ContentItem, type ContentKind, type Instance, type InstancePatch, type Job, type LogLevel, type LogLine,
-  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type StudioBuild, type StudioKey, type StudioOutcome,
+  type ProjectType, type Scene, type Session, type Settings, type SignInEvent, type StudioBuild, type StudioKey, type StudioOutcome, type StudioWorldCase, type StudioWorldOutcome,
   type StudioProject, type StudioRun, type StudioRunEvent, type StudioStep, type World, type WindowSize,
 } from '@shared/types';
 import { join } from 'node:path';
@@ -207,6 +207,14 @@ const OUTCOMES: Record<StudioOutcome, (name: string) => string> = {
   ignored: (name) => `The game started, but without ${name}: it didn't take the file for a mod.`,
   closed: (name) => `The game closed before it said whether ${name} loaded.`,
   timeout: (name) => `The game didn't say in time whether ${name} loaded.`,
+};
+
+const WORLDS: Record<StudioWorldOutcome, (name: string, tests: StudioWorldCase[]) => string> = {
+  passed: (name, tests) => `${name} passed its tests in a world: ${tests.filter((t) => t.ok).length} of ${tests.length}.`,
+  failed: (name, tests) => `${name} failed its tests in a world: ${tests.filter((t) => !t.ok).length} of ${tests.length} didn't pass.`,
+  crashed: (name) => `The server crashed with ${name} in it, before it had run the tests.`,
+  timeout: (name) => `The server didn't finish the tests of ${name} in time, and was stopped.`,
+  none: (name) => `The server ran no tests of ${name}. Tests are methods marked @GameTest in classes under src/test/java.`,
 };
 
 const logText = (line: LogLine) => `${line.time} ${line.level.padEnd(5)} ${line.text}`;
@@ -867,6 +875,25 @@ export const SECTIONS: [title: string, commands: Record<string, Command>][] = [
       show: (t) => [
         t.outcome ? OUTCOMES[t.outcome](t.name) : buildText(t.name, t.build),
         ...t.log.map(logText),
+      ].join('\n'),
+    }),
+    'studio worldtest': command({
+      args: '<project>',
+      about: "Builds a mod and its tests, and has a Minecraft server without a window run the tests in a world of its own. It needs Fabric API in the instance, and your agreement to Minecraft's EULA: xlmc settings set studioEula true",
+      options: { timeout: '<seconds> How long the server may take. 300 when left out' },
+      run: async (c) => {
+        const project = await findProject(c.api, c.args[0] ?? '');
+        await reportJobs(c, (job) => job.studioId === project.id);
+        const test = await c.api.testStudioWorld(project.id, { timeout: number(c.options.timeout, '--timeout') });
+        if (test.outcome !== 'passed') c.failed = true;
+        return { project: project.id, name: project.name, ...test };
+      },
+      show: (t) => [
+        ...(t.outcome ? [] : [buildText(t.name, t.build)]),
+        ...t.tests.map((test) => `${test.ok ? 'passed' : test.required ? 'FAILED' : 'failed'}  ${test.name}${test.message ? `\n        ${test.message}` : ''}`),
+        ...t.problems.map((p) => `${p.file || t.name}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`),
+        ...t.log.map(logText),
+        ...(t.outcome ? [WORLDS[t.outcome](t.name, t.tests)] : t.build.ok ? [`The tests of ${t.name} didn't build, so no server was started.`] : []),
       ].join('\n'),
     }),
     'studio delete': command({

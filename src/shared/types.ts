@@ -96,6 +96,11 @@ export interface Settings {
   onboarded: boolean;
   /** The Claude model that writes mods in Studio, by the id Anthropic gives it. */
   studioModel: string;
+  /**
+   * Whether the player agrees to Minecraft's EULA for the server that Studio starts to test a mod in a
+   * world. Mojang's server only runs for someone who does, and nobody can agree in the player's place.
+   */
+  studioEula: boolean;
 }
 
 export interface Account {
@@ -530,6 +535,36 @@ export interface StudioChanged {
   done: boolean;
 }
 
+/** One test in a world: a small scene the mod's own test code set up, and whether what it checks came true. */
+export interface StudioWorldCase {
+  name: string;
+  ok: boolean;
+  /** Whether it has to pass. One that needn't is told about when it fails, and the rest still count as passed. */
+  required: boolean;
+  seconds?: number;
+  /** What it said when it failed. */
+  message?: string;
+}
+
+/**
+ * How the tests in a world went. "crashed" is a server that stopped before it had run them, and
+ * "none" one that ended fine without having run any.
+ */
+export type StudioWorldOutcome = 'passed' | 'failed' | 'crashed' | 'timeout' | 'none';
+
+export interface StudioWorldTest {
+  build: StudioBuild;
+  /** Left out when the mod or its tests didn't build, so no server was started. */
+  outcome?: StudioWorldOutcome;
+  tests: StudioWorldCase[];
+  /** What kept the tests from building, and remarks on what the server showed that the mod's files lack. */
+  problems: StudioProblem[];
+  /** What the mod registered with the game, as the server saw it. Left out when the server didn't say. */
+  registered?: { items: string[]; blocks: string[] };
+  /** What the server's log says about it: the lines that tell what went wrong, or what it remarked about the mod. */
+  log: LogLine[];
+}
+
 /** The Claude model Studio uses until another is picked in the settings. */
 export const STUDIO_MODEL = 'claude-opus-5-6';
 
@@ -565,7 +600,7 @@ export interface StudioKeyCheck {
 
 /** What the AI can do. It has no shell: this list is all of it. */
 export const STUDIO_TOOLS = [
-  'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'draw_texture', 'search_game', 'read_game', 'build', 'test_in_game',
+  'read_guide', 'list_files', 'search_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'draw_texture', 'preview_model', 'search_game', 'read_game', 'read_game_code', 'build', 'test_in_game', 'test_in_world',
 ] as const;
 export type StudioTool = (typeof STUDIO_TOOLS)[number];
 
@@ -771,6 +806,11 @@ export interface Api {
    * The game is closed again after that, unless it is to be kept open.
    */
   testStudioProject(id: string, options?: { keep?: boolean; timeout?: number }): Promise<StudioTest>;
+  /**
+   * Builds the project and its tests, starts a Minecraft server without a window, lets it run the
+   * tests in a world of its own and resolves to how each went. The instance's own worlds aren't touched.
+   */
+  testStudioWorld(id: string, options?: { timeout?: number }): Promise<StudioWorldTest>;
 
   /** What is known about the player's Anthropic API key, which the AI in Studio works with. */
   studioKey(): Promise<StudioKey>;
@@ -824,7 +864,7 @@ export const API_METHODS: (keyof Api)[] = [
   'worlds', 'backupWorld', 'worldDetails', 'worldSize', 'worldChunks', 'showWorld', 'playerNames', 'screenshots', 'openScreenshot',
   'content', 'checkUpdates', 'toggleContent', 'updateContent', 'removeContent', 'addLocalContent',
   'search', 'project', 'installProject', 'installedProjects',
-  'studioProjects', 'createStudioProject', 'deleteStudioProject', 'openStudioProject', 'buildStudioProject', 'testStudioProject',
+  'studioProjects', 'createStudioProject', 'deleteStudioProject', 'openStudioProject', 'buildStudioProject', 'testStudioProject', 'testStudioWorld',
   'studioKey', 'setStudioKey', 'clearStudioKey', 'checkStudioKey', 'startStudioRun', 'stopStudioRun', 'studioRun',
   'studioVisual', 'studioTexture', 'changeStudioVisual', 'studioGameItems',
   'runtimes', 'findRuntimes', 'runtimeDetails', 'showRuntime', 'addRuntime', 'removeRuntime',

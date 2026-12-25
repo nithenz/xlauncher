@@ -1,9 +1,12 @@
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
-import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool } from '@shared/types';
+import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool, StudioWorldOutcome, StudioWorldTest } from '@shared/types';
 import { describeClass } from './classfile';
+import type { Decompiled } from './decompile';
+import { CHAPTERS, chapterList } from './guides';
 import { color, encodePng, enlarge, pngSize } from './png';
+import { previewModel } from './preview';
 import type { Reference } from './reference';
 
 /**
@@ -18,8 +21,12 @@ export interface Workbench {
   project: StudioProject;
   build(signal: AbortSignal): Promise<StudioBuild>;
   test(signal: AbortSignal): Promise<StudioTest>;
+  /** Runs the mod's tests in a world, on a server without a window. */
+  worldTest(signal: AbortSignal): Promise<StudioWorldTest>;
   /** What the mod is built against, to look things up in. */
   reference(signal: AbortSignal): Promise<Reference>;
+  /** The Java code of a class the mod is built against, by its path there. Nothing, when there is no such class. */
+  code(path: string, signal: AbortSignal): Promise<Decompiled | undefined>;
 }
 
 export interface ToolResult {
@@ -43,8 +50,12 @@ const OWN = new Set(['project.json', 'ai.json', 'build']);
 /** The most a file can hold that the AI writes or is shown, in bytes. */
 const WRITE_LIMIT = 512 * 1024;
 const READ_LIMIT = 150 * 1024;
+/** Code of the game is read to learn from, a method or two at a time, so less of it is shown at once. */
+const CODE_LIMIT = 48 * 1024;
 const PICTURE_LIMIT = 2 * 1024 ** 2;
 const TEXTURE_SIDE = 512;
+/** How many lines a search of the project shows. */
+const SEARCH_LIMIT = 100;
 
 /**
  * Turns a path the AI named into a real one inside the project. Refuses whatever points anywhere
@@ -96,10 +107,14 @@ function buildText(build: StudioBuild): string {
   const found = build.problems.map((p) => `${p.file || 'the project'}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`);
   return [
     build.ok ? `It built in ${build.seconds} s, and ${build.file} is in the instance's mods now.` : "It didn't build.",
+    ...(build.ok && found.length ? ["The remarks are about the mod's files: what is missing or points at nothing. They don't keep it from building, but the player would see each one in the game, so fix them unless one is meant."] : []),
     ...found,
   ].join('\n');
 }
-const buildLine = (build: StudioBuild) => (build.ok ? 'It built' : count(build.problems.filter((p) => p.error).length, 'mistake'));
+const buildLine = (build: StudioBuild) => {
+  const [mistakes, remarks] = [build.problems.filter((p) => p.error).length, build.problems.filter((p) => !p.error).length];
+  return build.ok ? `It built${remarks ? `, with ${count(remarks, 'remark')}` : ''}` : count(mistakes, 'mistake');
+};
 
 const OUTCOMES: Record<StudioOutcome, [line: string, told: string]> = {
   loaded: ['The mod loaded', 'loaded: the game got to its title screen with the mod in its list of mods, and nothing crashed. Nobody played, so this says nothing yet about how the mod does in a world.'],
@@ -107,6 +122,14 @@ const OUTCOMES: Record<StudioOutcome, [line: string, told: string]> = {
   ignored: ["The game didn't take it for a mod", "ignored: the game started fine, but the mod isn't in its list of mods. Its fabric.mod.json is the first place to look."],
   closed: ['The game closed early', 'closed: the game ended before it said whether the mod loaded.'],
   timeout: ["The game didn't say in time", "timeout: the game was still starting when the wait ran out, so it isn't known whether the mod loaded."],
+};
+
+const WORLDS: Record<StudioWorldOutcome, [line: string, told: string]> = {
+  passed: ['The tests passed', 'passed: the server ran every test, and each one that has to pass did.'],
+  failed: ['Tests failed', 'failed: the server ran the tests, and at least one that has to pass did not.'],
+  crashed: ['The server crashed', 'crashed: the server stopped with an error before it had run the tests. Its log says why.'],
+  timeout: ["The server didn't finish in time", "timeout: the server was still running when the wait ran out, so it was stopped. A test that waits for something that never comes true does this when its maxTicks is very high."],
+  none: ['No tests were run', 'none: the server started and stopped fine, but ran no test of the mod. Tests are public methods marked @GameTest in classes under src/test/java.'],
 };
 
 type Input = Record<string, unknown>;
@@ -169,6 +192,19 @@ async function locate(reference: Reference, typed: string): Promise<[path: strin
 }
 
 const SPECS: Record<StudioTool, Spec> = {
+  read_guide: {
+    description: `Reads a chapter of Studio's guide: what a kind of thing is made of, in which order to make its parts, which of the game's own classes to read first, what to test, and what has tripped mods up before. Read the chapter before you start on something it covers. It saves most of the mistakes. The chapters:\n${chapterList()}`,
+    properties: { chapter: { type: 'string', description: `The name of a chapter: ${Object.keys(CHAPTERS).join(', ')}.` } },
+    required: ['chapter'],
+    title: (input) => `Reading the guide on ${typeof input.chapter === 'string' ? input.chapter.trim().replaceAll('_', ' ').slice(0, 40) : 'something'}`,
+    run: async (input) => {
+      const name = text(input, 'chapter', 'the name of a chapter').trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const chapter = Object.hasOwn(CHAPTERS, name) ? CHAPTERS[name] : undefined;
+      if (!chapter) throw new ToolError(`There is no chapter called ${name}. The chapters:\n${chapterList()}`);
+      return { text: chapter.text, result: chapter.about };
+    },
+  },
+
   list_files: {
     description: "Lists the files of the mod's project, each with its size in bytes. Start with this when you haven't seen the project yet in this conversation, so you know what is there before you change it.",
     properties: {},
@@ -180,6 +216,35 @@ const SPECS: Record<StudioTool, Spec> = {
         text: files.length ? files.map((file) => `${file.name}  ${file.size}`).join('\n') : 'The project has no files yet.',
         result: count(files.length, 'file'),
       };
+    },
+  },
+
+  search_files: {
+    description: "Finds text in the project's own files and answers with each line that has it, as file:line: text. Use it to find where something is named or used before you change it: every place an item's id appears, every use of a method. It reads text files only, and takes the text as it is, not as a pattern.",
+    properties: {
+      text: { type: 'string', description: 'What to find, in any case, such as ruby_block or getBurnTime.' },
+      under: { type: 'string', description: "Only files whose path starts with this, such as src/main/java or src/main/resources/data. Leave out to search everything." },
+    },
+    required: ['text'],
+    title: (input) => `Looking for ${typeof input.text === 'string' ? input.text.trim().slice(0, 60) : 'something'} in the mod's files`,
+    run: async (input, { project }) => {
+      const wanted = text(input, 'text', 'what to find').trim().toLowerCase();
+      if (!wanted) throw new ToolError('text is empty. It is what to find.');
+      const under = optionalText(input, 'under')?.trim().replace(/^\.\//, '').replace(/\/+$/, '');
+      const files = (await listing(project.folder)).filter((file) => !under || file.name === under || file.name.startsWith(`${under}/`));
+      const hits: string[] = [];
+      let total = 0;
+      for (const file of files) {
+        if (file.size > WRITE_LIMIT * 2) continue;
+        const data = await readFile(join(project.folder, file.name)).catch(() => undefined);
+        if (!data || !isText(data)) continue;
+        for (const [at, line] of data.toString('utf8').split('\n').entries()) {
+          if (!line.toLowerCase().includes(wanted)) continue;
+          if (++total <= SEARCH_LIMIT) hits.push(`${file.name}:${at + 1}: ${line.trim().slice(0, 240)}`);
+        }
+      }
+      if (!total) return { text: `No file${under ? ` under ${under}` : ' of the project'} has "${wanted}" in it.`, result: 'Nothing found' };
+      return { text: [...hits, ...(total > hits.length ? [`… and ${total - hits.length} more lines. Add to the text, or name a folder, to narrow it down.`] : [])].join('\n'), result: count(total, 'line') };
     },
   },
 
@@ -338,6 +403,34 @@ const SPECS: Record<StudioTool, Spec> = {
     },
   },
 
+  preview_model: {
+    description: "Draws a block or item model the way the game's inventory shows it, and answers with the picture: the model's boxes with their textures, seen from above and from one corner, with the north side on the right and the east side on the left. A flat item comes back as its layers. Use it after you write a model, to see that every side has the texture you meant and the boxes are where they should be. It draws the mod's own models and the game's, so you can look at one of the game's first. It shows no tints such as the green of grass, no animation, and nothing for what the game draws in code.",
+    properties: { model: { type: 'string', description: 'The model as files name it, such as ruby:block/crusher for assets/ruby/models/block/crusher.json, or minecraft:block/furnace.' } },
+    required: ['model'],
+    title: (input) => `Looking at the model ${typeof input.model === 'string' ? input.model.trim().slice(0, 60) : ''}`.trim(),
+    run: async (input, bench, signal) => {
+      const model = text(input, 'model', 'the name of a model, such as ruby:block/crusher').trim().replace(/\.json$/, '');
+      if (!/^([a-z0-9_.-]+:)?[a-z0-9_.\/-]+$/.test(model) || model.split(/[:/]/).includes('..')) throw new ToolError(`${model} isn't the name of a model. One is written as files write it, such as ruby:block/crusher.`);
+      const read = async (path: string) => {
+        // The mod's own files count before the game's, as they do in the game.
+        for (const from of ['src/main/resources', 'src/client/resources']) {
+          const file = await inside(bench.project.folder, `${from}/${path}`).catch(() => undefined);
+          const data = file && (await readFile(file.path).catch(() => undefined));
+          if (data) return data;
+        }
+        return (await bench.reference(signal)).read(path);
+      };
+      const preview = await previewModel(model, read);
+      if (!preview) throw new ToolError(`There is no model ${model}: neither the mod nor what it is built against has assets/${model.includes(':') ? model.replace(':', '/models/') : `minecraft/models/${model}`}.json, or it isn't valid JSON.`);
+      return {
+        text: [`This is ${model}${preview.kind === 'flat' ? ', a flat item, as its layers one over the other' : ", as an inventory shows it: the top, the north side on the right and the east side on the left"}.`, ...preview.notes].join('\n'),
+        pictures: [encodePng(preview.picture)],
+        failed: preview.notes.length > 0 || undefined,
+        result: preview.notes.length ? count(preview.notes.length, 'thing', 'things') + " it couldn't draw" : preview.kind === 'flat' ? 'A flat item' : 'Drawn',
+      };
+    },
+  },
+
   search_game: {
     description: "Finds classes and data files in what this mod is built against: this exact version of the game, the mod loader, the game's libraries, and the other mods of the instance, Fabric API among them when it is installed. Use it before you rely on a class, a method or a file format from memory, because those change between Minecraft versions and yours may be of another one. It answers with paths for read_game.",
     properties: {
@@ -388,8 +481,59 @@ const SPECS: Record<StudioTool, Spec> = {
     },
   },
 
+  read_game_code: {
+    description: "Shows the Java code of a class the mod is built against, with what is inside its methods, which read_game leaves out. Use it to learn how the game itself does what you are about to write: how its furnace counts down, saves and tells its screen, how a chest opens its menu, how a sword does damage. It works for the game, the loader and the instance's other mods. The code is worked out from the compiled class, so comments are missing and a local name can differ from the original. Classes written inside the class are part of what comes back. Lines are numbered. A big class comes back as a list of where its methods start: read one with from_line and to_line.",
+    properties: {
+      path: { type: 'string', description: 'A class, by a path from search_game, such as net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.class, or by its full name.' },
+      find: { type: 'string', description: "Only the lines that have this in them, in any case, each with its number. The way to find where a method or a field is in a big class." },
+      from_line: { type: 'integer', description: 'The first line to read, counted from 1.' },
+      to_line: { type: 'integer', description: 'The last line to read.' },
+    },
+    required: ['path'],
+    title: (input) => `Reading the code of ${typeof input.path === 'string' ? gameName(input.path).slice(0, 60) : 'something'} in the game`,
+    run: async (input, bench, signal) => {
+      const typed = text(input, 'path', 'a class, by a path from search_game or by its full name').trim();
+      const find = optionalText(input, 'find')?.trim().toLowerCase();
+      const [from, to] = [optionalLine(input, 'from_line'), optionalLine(input, 'to_line')];
+      const found = await locate(await bench.reference(signal), typed);
+      if (!found) throw new ToolError(`The mod isn't built against anything at ${typed}. search_game finds what there is.`);
+      if (!found[0].endsWith('.class')) throw new ToolError(`${found[0]} isn't a class. read_game shows it as it is.`);
+      const source = await bench.code(found[0], signal);
+      if (!source) throw new ToolError(`The mod isn't built against anything at ${typed}. search_game finds what there is.`);
+      const name = gameName(source.path);
+      const lines = source.code.replace(/\n$/, '').split('\n');
+      const numbered = (line: string, at: number) => `${at + 1}: ${line}`;
+      if (find) {
+        const hits = lines.flatMap((line, at) => (line.toLowerCase().includes(find) ? [numbered(line, at)] : []));
+        if (!hits.length) return { text: `No line of ${name}'s code has "${find}" in it. It has ${count(lines.length, 'line')}.`, result: 'Nothing found' };
+        const shown = hits.slice(0, 200);
+        return { text: [...shown, ...(hits.length > shown.length ? [`… and ${hits.length - shown.length} more lines.`] : [])].join('\n'), result: count(hits.length, 'line') };
+      }
+      const first = from ?? 1;
+      const last = Math.min(to ?? lines.length, lines.length);
+      if (first > last) throw new ToolError(`${name}'s code has ${lines.length} lines, so there is nothing from line ${first} to ${to ?? lines.length}.`);
+      const part = lines.slice(first - 1, last).map((line, at) => numbered(line, first - 1 + at)).join('\n');
+      if (Buffer.byteLength(part) <= CODE_LIMIT) {
+        const whole = first === 1 && last === lines.length;
+        return { text: whole ? part : `Lines ${first} to ${last} of ${lines.length}:\n${part}`, result: whole ? count(lines.length, 'line') : `Lines ${first} to ${last}` };
+      }
+      if (from !== undefined || to !== undefined) throw new ToolError('That is too much at once. Read fewer lines.');
+      // What starts a method, a constructor or a class inside: a line that ends by opening a block, no deeper than a class inside a class.
+      const starts = lines.flatMap((line, at) => (/^ {3}( {3})?\S.*\{$/.test(line) && !/^\s*(static \{|\{)$/.test(line) ? [numbered(line.replace(/\s*\{$/, ''), at)] : []));
+      const index = starts.slice(0, 400);
+      return {
+        text: [
+          `${name}'s code has ${lines.length} lines, which is too much at once. This is where its methods and the classes inside it start. Read the ones you need with from_line and to_line.`,
+          ...index,
+          ...(starts.length > index.length ? [`… and ${starts.length - index.length} more. find shows where a name is.`] : []),
+        ].join('\n'),
+        result: `${lines.length} lines, shown as a list`,
+      };
+    },
+  },
+
   build: {
-    description: "Compiles the project's code against exactly what the instance runs and packs it with its other files into the mod, which goes into the instance. It takes seconds, and answers with what the compiler found: each mistake with its file and line. Build after you change code, and fix what it finds before you try the mod in the game.",
+    description: "Compiles the project's code against exactly what the instance runs and packs it with its other files into the mod, which goes into the instance. It takes seconds, and answers with what the compiler found: each mistake with its file and line. It also looks through the mod's other files and remarks on what a player would notice: an item or block without a model, a texture or a name, a block that drops nothing, a recipe or tag that names something that isn't there, JSON that can't be read. Build after you change code, and fix what it finds before you try the mod in the game.",
     properties: {},
     required: [],
     title: () => 'Building the mod',
@@ -414,6 +558,37 @@ const SPECS: Record<StudioTool, Spec> = {
         result: line,
         build: test.build,
         outcome: test.outcome,
+      };
+    },
+  },
+
+  test_in_world: {
+    description: "Runs the mod's tests in a world. It builds the mod and the tests under src/test/java, starts a Minecraft server without a window, and has it run every test in an empty world of its own. It answers with how each test went, with what a failed one said, and with what the server's log says about the mod. This is how you show that something works and doesn't only load: that a machine turns its input into its output, that a block keeps what was put in it, that a recipe gives what it should. The player's worlds and screen are left alone, and it is quicker than a try in the game. It needs Fabric API in the instance. A test is a public method, not static, that returns nothing, takes one GameTestHelper and is marked @GameTest (net.fabricmc.fabric.api.gametest.v1.GameTest), in a class with a public constructor without arguments. Write no fabric.mod.json for the tests: Studio lists the classes itself. Each test gets an empty space of 8 by 8 by 8 blocks: put blocks and items there through the helper, let ticks pass, and say what has to be true. A test passes when it calls the helper's succeed, and fails when a check throws or its ticks run out, which is 20 unless maxTicks on the annotation says more. Read net.minecraft.gametest.framework.GameTestHelper with read_game before you write the first test, because its methods differ between versions. It also tells you which items and blocks the mod registered that have no model, name or loot table, even with no tests written yet.",
+    properties: {},
+    required: [],
+    title: () => 'Testing the mod in a world',
+    run: async (_input, bench, signal) => {
+      const test = await bench.worldTest(signal);
+      const remarks = test.problems.map((p) => `${p.file || 'the project'}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`);
+      if (!test.outcome) {
+        if (!test.build.ok) return { text: `${buildText(test.build)}\nSo no server was started.`, failed: true, result: buildLine(test.build), build: test.build };
+        return { text: ["The mod built, but its tests didn't, so no server was started.", ...remarks].join('\n'), failed: true, result: `${count(test.problems.filter((p) => p.error).length, 'mistake')} in the tests`, build: test.build };
+      }
+      const [line, told] = WORLDS[test.outcome];
+      const failed = test.tests.filter((t) => !t.ok);
+      const cases = test.tests.map((t) => `${t.ok ? 'passed' : t.required ? 'FAILED' : "failed, but needn't pass"}  ${t.name}${t.seconds === undefined ? '' : `  ${t.seconds} s`}${t.message ? `\n    ${t.message}` : ''}`);
+      const { registered } = test;
+      return {
+        text: [
+          `The tests in a world ended as ${told}`,
+          ...(cases.length ? ['', ...cases] : []),
+          ...(registered ? ['', `The mod registered ${count(registered.items.length, 'item')} and ${count(registered.blocks.length, 'block')}${registered.items.length + registered.blocks.length ? `: ${[...new Set([...registered.items, ...registered.blocks])].slice(0, 80).join(', ')}` : ''}.`] : []),
+          ...(remarks.length ? ['', 'What it registered and has no files for:', ...remarks] : []),
+          ...(test.log.length ? ['', "What the server's log says about it:", ...test.log.map(logText)] : []),
+        ].join('\n'),
+        failed: test.outcome !== 'passed',
+        result: test.outcome === 'passed' || test.outcome === 'failed' ? `${test.tests.length - failed.length} of ${count(test.tests.length, 'test')} passed` : line,
+        build: test.build,
       };
     },
   },

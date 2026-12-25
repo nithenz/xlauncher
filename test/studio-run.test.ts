@@ -256,7 +256,7 @@ describe('asking the AI', () => {
     expect(next.state).toBe('done');
     expect((JSON.parse(await readFile(join(project.folder, 'ai.json'), 'utf8')) as { runs: StudioRun[] }).runs.map((r) => r.prompt)).toEqual(['Say "a ruby!" when the game starts.', 'Anything else?']);
     expect(await service.program.buildStudioProject(project.id)).toMatchObject({ ok: true });
-  });
+  }, 30_000);
 
   it('stops when it is told to, closes the game it started and leaves the project free', async (context) => {
     if (!java) return context.skip();

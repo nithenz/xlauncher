@@ -1,18 +1,21 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exists } from '../src/main/core/files';
-import { CutOff, SYSTEM, TRIES, TURNS, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
+import { paths, setRoot } from '../src/main/core/paths';
+import { CutOff, NOTES, SYSTEM, TRIES, TURNS, WORLD_TRIES, work, type Answer, type Listener, type Model, type Question } from '../src/main/core/studio/agent';
 import { describeClass } from '../src/main/core/studio/classfile';
+import { codeOf } from '../src/main/core/studio/decompile';
+import { CHAPTERS } from '../src/main/core/studio/guides';
 import { StudioKeyStore } from '../src/main/core/studio/key';
 import { color, encodePng, enlarge, pngSize } from '../src/main/core/studio/png';
 import { openReference } from '../src/main/core/studio/reference';
 import { describeCall, inside, runTool, TOOLS, type Workbench } from '../src/main/core/studio/tools';
 import { runWith } from '../src/shared/studio';
-import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent } from '../src/shared/types';
-import { kit, standIns } from './studio-kit';
+import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent, type StudioWorldTest } from '../src/shared/types';
+import { bringCompiler, kit, standIns } from './studio-kit';
 
 const java = await kit();
 const made = java && (await standIns(java));
@@ -109,7 +112,9 @@ const bench = (folder: string, more: Partial<Workbench> = {}): Workbench => ({
   project: project(folder),
   build: async () => built,
   test: async () => ({ build: built, outcome: 'loaded', log: [] }),
+  worldTest: async () => ({ build: built, outcome: 'passed', tests: [], problems: [], log: [] }),
   reference: async () => openReference(made ? [made.api, made.game] : []),
+  code: async (path, signal) => codeOf(openReference(made ? [made.api, made.game] : []), path, java!.java, signal),
   ...more,
 });
 const never = new AbortController().signal;
@@ -209,6 +214,136 @@ describe('what the AI can reach', () => {
     expect((await runTool('read_game', { path: 'fabric.mod.json' }, at, never)).text).toContain('loader_api');
     expect(await runTool('read_game', { path: 'net.minecraft.Nothing' }, at, never)).toMatchObject({ failed: true });
     expect(() => describeClass(Buffer.from('not a class at all'))).toThrow("isn't a Java class");
+  });
+
+  it('shows the code inside a class of the game, in parts when it is long', async (context) => {
+    if (!made || !java?.decompiler) return context.skip();
+    await setRoot(join(dir, 'data'));
+    await bringCompiler();
+    const at = bench(dir);
+    // By the name code uses, or by the path the search gave.
+    const whole = await runTool('read_game_code', { path: 'game.Main' }, at, never);
+    expect(whole.failed).toBeUndefined();
+    expect(whole.text).toMatch(/^1: package game;/);
+    expect(whole.text).toContain('static void say(String ');
+    // What is inside a method, which the outline leaves out.
+    expect(whole.text).toContain('System.out.println(');
+    expect((await runTool('read_game', { path: 'game.Main' }, at, never)).text).not.toContain('System.out.println(');
+    const total = whole.text.split('\n').length;
+    expect(whole.result).toBe(`${total} lines`);
+
+    const hits = await runTool('read_game_code', { path: 'game/Main.class', find: 'VOID SAY' }, at, never);
+    const line = Number(/^(\d+): /.exec(hits.text)?.[1]);
+    expect(hits.text.split('\n')).toHaveLength(1);
+    const part = await runTool('read_game_code', { path: 'game.Main', from_line: line, to_line: line + 1 }, at, never);
+    expect(part.text.split('\n')).toEqual([`Lines ${line} to ${line + 1} of ${total}:`, expect.stringContaining('static void say('), expect.stringMatching(new RegExp(`^${line + 1}: `))]);
+    expect(await runTool('read_game_code', { path: 'game.Main', find: 'no such thing' }, at, never)).toMatchObject({ result: 'Nothing found' });
+
+    // Worked out once, and kept.
+    const kept = join(paths.cache, 'studio', 'code');
+    expect((await readdir(kept)).filter((name) => name.endsWith('.java'))).toHaveLength(1);
+    expect((await readdir(kept)).some((name) => name.startsWith('work-'))).toBe(false);
+    const again = bench(dir, { code: async (path) => codeOf(openReference([made.api, made.game]), path, join(dir, 'no java here')) });
+    expect((await runTool('read_game_code', { path: 'game.Main' }, again, never)).text).toBe(whole.text);
+
+    expect(await runTool('read_game_code', { path: 'game.Nothing' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('search_game') });
+    expect(await runTool('read_game_code', { path: 'fabric.mod.json' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining("isn't a class") });
+    expect(await runTool('read_game_code', { path: 'game.Main', from_line: total + 5 }, at, never)).toMatchObject({ failed: true });
+    expect(describeCall('read_game_code', { path: 'net.minecraft.world.item.Item' })).toMatchObject({ title: 'Reading the code of Item in the game' });
+  });
+
+  it('shows a long class as a list of where its methods start', async () => {
+    const methods = Array.from({ length: 300 }, (_, n) => `   public int method${n}(int value) {\n      return value + ${n}; // ${'x'.repeat(200)}\n   }\n`);
+    const code = `package big;\n\npublic class Big {\n${methods.join('\n')}\n   static {\n      int x = 1;\n   }\n\n   public static class Inner {\n      void deep() {\n         if (true) {\n         }\n      }\n   }\n}\n`;
+    const at = bench(dir, {
+      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined, names: async () => [], has: async () => true }),
+      code: async (path) => ({ path, code }),
+    });
+    const listed = await runTool('read_game_code', { path: 'big.Big' }, at, never);
+    expect(listed.failed).toBeUndefined();
+    expect(listed.text).toContain('too much at once');
+    expect(listed.text).toContain('4:    public int method0(int value)');
+    expect(listed.text).toContain('public static class Inner');
+    expect(listed.text).toContain('      void deep()');
+    expect(listed.text).not.toContain('if (true)');
+    expect(listed.text).not.toContain('static {');
+    expect((await runTool('read_game_code', { path: 'big.Big', from_line: 4, to_line: 6 }, at, never)).text).toContain('5:       return value + 0;');
+    expect(await runTool('read_game_code', { path: 'big.Big', from_line: 1, to_line: 1000 }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('fewer lines') });
+  });
+
+  it('tells how each test in a world went, and what the mod registered without files', async () => {
+    const world = (test: Partial<StudioWorldTest>) => runTool('test_in_world', {}, bench(dir, { worldTest: async () => ({ build: built, tests: [], problems: [], log: [], ...test }) }), never);
+    const failed = await world({
+      outcome: 'failed',
+      tests: [
+        { name: 'ruby_tests:machine_smelts', ok: true, required: true, seconds: 0.5 },
+        { name: 'ruby_tests:machine_keeps', ok: false, required: true, message: 'Expected ruby at 1, 2, 1' },
+        { name: 'ruby_tests:machine_glows', ok: false, required: false },
+      ],
+      registered: { items: ['ruby:ruby', 'ruby:crusher'], blocks: ['ruby:crusher'] },
+      problems: [{ file: '', line: 0, error: false, text: 'The mod registers the item ruby:ruby, which has no definition.' }],
+      log: [{ time: '12:00:00', level: 'ERROR', text: 'ruby_tests:machine_keeps failed!' }],
+    });
+    expect(failed).toMatchObject({ failed: true, result: '1 of 3 tests passed', build: built });
+    expect(failed.text).toContain('ended as failed:');
+    expect(failed.text).toContain('passed  ruby_tests:machine_smelts  0.5 s');
+    expect(failed.text).toContain('FAILED  ruby_tests:machine_keeps\n    Expected ruby at 1, 2, 1');
+    expect(failed.text).toContain("failed, but needn't pass  ruby_tests:machine_glows");
+    expect(failed.text).toContain('The mod registered 2 items and 1 block: ruby:ruby, ruby:crusher.');
+    expect(failed.text).toContain('the project: remark: The mod registers the item ruby:ruby');
+    expect(failed.text).toContain('12:00:00 ERROR ruby_tests:machine_keeps failed!');
+
+    expect(await world({ outcome: 'passed', tests: [{ name: 'a', ok: true, required: true }] })).toMatchObject({ result: '1 of 1 test passed' });
+    expect((await world({ outcome: 'passed', tests: [{ name: 'a', ok: true, required: true }] })).failed).toBe(false);
+    expect(await world({ outcome: 'crashed' })).toMatchObject({ failed: true, result: 'The server crashed' });
+    expect(await world({ outcome: 'none' })).toMatchObject({ failed: true, text: expect.stringContaining('@GameTest') });
+    // Tests that don't build, and a mod that doesn't.
+    const unbuilt = await world({ problems: [{ file: 'src/test/java/T.java', line: 4, error: true, text: 'Syntax error' }] });
+    expect(unbuilt).toMatchObject({ failed: true, result: '1 mistake in the tests', text: expect.stringContaining('src/test/java/T.java:4: error: Syntax error') });
+    expect(await world({ build: { ok: false, problems: [{ file: 'src/main/java/A.java', line: 1, error: true, text: 'no' }], seconds: 1 } })).toMatchObject({ failed: true, text: expect.stringContaining('no server was started') });
+    // What stands in the way is told as it is, for the AI to pass on.
+    const refused = await runTool('test_in_world', {}, bench(dir, { worldTest: async () => { throw new Error('Add Fabric API to the instance first.'); } }), never);
+    expect(refused).toMatchObject({ failed: true, text: 'Add Fabric API to the instance first.' });
+  });
+
+  it('hands out a chapter of the guide by its name, and says which there are', async () => {
+    const at = bench(dir);
+    const machine = await runTool('read_guide', { chapter: 'Machine' }, at, never);
+    expect(machine.failed).toBeUndefined();
+    expect(machine.text).toMatch(/^# A machine with a screen/);
+    expect(machine.text).toContain('AbstractFurnaceBlockEntity');
+    expect((await runTool('read_guide', { chapter: 'recipe type' }, at, never)).text).toMatch(/^# A recipe type/);
+    const none = await runTool('read_guide', { chapter: 'rockets' }, at, never);
+    expect(none).toMatchObject({ failed: true, text: expect.stringContaining('machine: ') });
+    // Every chapter is offered to the model by name, sends it to the game's own code, and stays short enough to read whole.
+    const told = TOOLS.find((tool) => tool.name === 'read_guide')!.description!;
+    for (const [name, chapter] of Object.entries(CHAPTERS)) {
+      expect(told).toContain(`${name}: ${chapter.about}`);
+      expect(chapter.text).toContain('read_game');
+      expect(chapter.text.length).toBeLessThan(6000);
+      expect(name).toMatch(/^[a-z_]+$/);
+    }
+    expect(describeCall('read_guide', { chapter: 'armor_and_tools' })).toMatchObject({ title: 'Reading the guide on armor and tools' });
+  });
+
+  it("draws a model of the mod's for the AI to look at, from the mod's own files first", async () => {
+    const at = bench(dir, { reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async () => undefined, family: async () => undefined, names: async () => [], has: async () => false }) });
+    await runTool('draw_texture', { path: 'src/main/resources/assets/ruby/textures/block/ruby_block.png', palette: { r: '#c0392b' }, rows: ['rr', 'rr'] }, at, never);
+    await runTool('write_file', { path: 'src/main/resources/assets/ruby/models/block/ruby_block.json', content: JSON.stringify({ textures: { all: 'ruby:block/ruby_block' }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: { texture: '#all' }, north: { texture: '#all' }, east: { texture: '#side' } } }] }) }, at, never);
+    const shown = await runTool('preview_model', { model: 'ruby:block/ruby_block' }, at, never);
+    expect(shown.pictures).toHaveLength(1);
+    expect(pngSize(shown.pictures![0]!)).toEqual({ width: 256, height: 256 });
+    expect(shown).toMatchObject({ failed: true, result: "1 thing it couldn't draw", text: expect.stringContaining('"#side", which it gives no picture for') });
+    expect(shown.text).toContain('the north side on the right');
+    expect(await runTool('preview_model', { model: 'ruby:block/nothing' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('no model ruby:block/nothing') });
+    // A name can't lead out of the mod's files.
+    await writeFile(join(dir, 'outside.json'), '{}');
+    for (const model of ['ruby:../../../../../outside', '../outside', '/etc/passwd', 'ruby:block\\x']) {
+      const refused = await runTool('preview_model', { model }, at, never);
+      expect(refused.failed).toBe(true);
+      expect(refused.pictures).toBeUndefined();
+    }
+    expect(describeCall('preview_model', { model: 'ruby:block/ruby_block' })).toMatchObject({ title: 'Looking at the model ruby:block/ruby_block' });
   });
 
   it('says what a call is doing once it knows enough of it', () => {
@@ -461,5 +596,50 @@ describe('the loop', () => {
     expect(eager.asked).toHaveLength(TURNS);
     expect(run).toMatchObject({ state: 'failed', error: expect.stringContaining(`wasn't done after ${TURNS} rounds`), usage: { turns: TURNS } });
     expect(run.steps.filter((step) => step.outcome === 'crashed')).toHaveLength(TRIES);
+  });
+
+  it('tests in a world only so often, and is told once when its rounds run out', async () => {
+    let worlds = 0;
+    const counting = bench(dir, { worldTest: async () => (worlds++, { build: built, outcome: 'failed', tests: [{ name: 'a', ok: false, required: true }], problems: [], log: [] }) });
+    const eager = scripted(() => answer([call(`c${Math.random()}`, 'test_in_world')]));
+    await start(dir, eager, { bench: counting }).done;
+    expect(worlds).toBe(WORLD_TRIES);
+    expect(results(eager.asked[WORLD_TRIES + 1]!)[0]).toMatchObject({ failed: true, text: expect.stringContaining(`tested in a world ${WORLD_TRIES} times`) });
+    // Eight rounds before the end it is told to write down where it is, and only then.
+    const told = eager.asked.at(-1)!.messages.flatMap((message) => (Array.isArray(message.content) ? message.content : [])).filter((block) => block.type === 'text' && block.text.includes('rounds left'));
+    expect(told).toEqual([expect.objectContaining({ text: expect.stringContaining(`You have 8 rounds left in this request.`) })]);
+    expect((told[0] as { text: string }).text).toContain(NOTES);
+  });
+
+  it("is shown its own notes from earlier requests at the start, and can search the project's files", async () => {
+    await mkdir(join(dir, 'src/main/java/studio/ruby'), { recursive: true });
+    await writeFile(join(dir, 'src/main/java/studio/ruby/Ruby.java'), 'package studio.ruby;\npublic class Ruby {\n    static final String GEM = "ruby_gem";\n}\n');
+    await writeFile(join(dir, 'src/main/java/studio/ruby/Other.java'), 'class Other { String id = "RUBY_GEM"; }\n');
+    await writeFile(join(dir, 'project.json'), '{ "note": "ruby_gem" }');
+    const without = scripted(() => answer([words('Done.')]));
+    await start(dir, without).done;
+    expect(without.asked[0]!.messages[0]!.content).not.toContain('<notes>');
+
+    await writeFile(join(dir, NOTES), 'The gem is ruby:ruby_gem. The crusher is not done.\n');
+    const model = scripted(() => answer([words('Done.')]));
+    await start(dir, model).done;
+    const first = model.asked[0]!.messages[0]!.content as string;
+    expect(first).toContain('<notes>');
+    expect(first).toContain('The crusher is not done.');
+    expect(first.indexOf('<notes>')).toBeLessThan(first.indexOf('<request>'));
+    expect(SYSTEM).toContain(NOTES);
+
+    const at = bench(dir);
+    const found = await runTool('search_files', { text: 'Ruby_Gem' }, at, never);
+    expect(found.text.split('\n')).toEqual([
+      'NOTES.md:1: The gem is ruby:ruby_gem. The crusher is not done.',
+      'src/main/java/studio/ruby/Other.java:1: class Other { String id = "RUBY_GEM"; }',
+      'src/main/java/studio/ruby/Ruby.java:3: static final String GEM = "ruby_gem";',
+    ]);
+    expect(found.result).toBe('3 lines');
+    expect((await runTool('search_files', { text: 'ruby_gem', under: 'src/main/java/studio/ruby/Ruby.java' }, at, never)).result).toBe('1 line');
+    expect(await runTool('search_files', { text: 'emerald', under: 'src/' }, at, never)).toMatchObject({ result: 'Nothing found', text: expect.stringContaining('under src') });
+    expect(await runTool('search_files', { text: '  ' }, at, never)).toMatchObject({ failed: true });
+    expect(describeCall('search_files', { text: 'ruby_gem' })).toMatchObject({ title: "Looking for ruby_gem in the mod's files" });
   });
 });

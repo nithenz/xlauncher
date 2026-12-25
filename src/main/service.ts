@@ -5,7 +5,7 @@ import os from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type {
   Api, ContentKind, Events, Instance, Job, LogLine, Project, Session, Settings, StudioBuild, StudioOutcome, StudioProject, StudioRun, StudioRunEvent,
-  StudioRunOptions, StudioTest, VersionInfo,
+  StudioRunOptions, StudioTest, StudioWorldTest, VersionInfo,
 } from '@shared/types';
 import { settingFits } from '@shared/settings';
 import { LOADER_NAMES, LOADERS, STUDIO_EFFORTS, STUDIO_MODEL, STUDIO_PROMPT_LIMIT } from '@shared/types';
@@ -28,11 +28,14 @@ import * as modrinth from './core/modrinth';
 import { paths, setRoot } from './core/paths';
 import { work } from './core/studio/agent';
 import { checkKey, openModel } from './core/studio/anthropic';
+import { checkFiles, checkRegistered } from './core/studio/check';
+import { codeOf } from './core/studio/decompile';
 import * as studioBuild from './core/studio/fabric';
 import { excerpt, judge } from './core/studio/judge';
 import { StudioKeyStore } from './core/studio/key';
 import * as studio from './core/studio/projects';
 import { openReference, type Reference } from './core/studio/reference';
+import { GAME_TEST, prepareServer, runWorldTests, sweepSource } from './core/studio/server';
 import type { Workbench } from './core/studio/tools';
 import * as visual from './core/studio/visual';
 import { playerNames, worldChunks, worldDetails, worldFolder, worldSize } from './core/worlds';
@@ -68,11 +71,14 @@ const DEFAULTS: Settings = {
   hideWhilePlaying: false,
   onboarded: false,
   studioModel: STUDIO_MODEL,
+  studioEula: false,
 };
 
 const LOG_LIMIT = 5000;
 /** How long a try of a mod waits for the game to say how it went, in seconds, when nothing else is asked for. */
 const TEST_WAIT = 180;
+/** How long a server may take to run a mod's tests in a world, in seconds, when nothing else is asked for. */
+const WORLD_WAIT = 300;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const EXTERNAL = ['microsoft.com', 'modrinth.com', 'minecraft.net', 'aka.ms', 'live.com', 'claude.com'];
 
@@ -512,7 +518,11 @@ export class Service {
         const file = built.jar && (await studio.install(built.jar, modsDir, project));
         await studio.markBuilt(project.id, !!file);
         void this.studioChanged();
-        return { ok: !!file, problems: built.problems, file, seconds: Math.round((Date.now() - started) / 100) / 10 };
+        // What the compiler can't see: files that are missing or point at nothing. It never keeps a mod from building.
+        const remarks = await studioBuild.libraries(prepared.classpath, mods)
+          .then((jars) => checkFiles({ dir: project.folder, modId: project.modId, reference: openReference(jars) }))
+          .catch(() => []);
+        return { ok: !!file, problems: [...built.problems, ...remarks], file, seconds: Math.round((Date.now() - started) / 100) / 10 };
       });
     } finally {
       this.building.delete(project.id);
@@ -520,9 +530,9 @@ export class Service {
   }
 
   /** Everything a Studio project is built against, for the AI to look things up in. */
-  private async studioReference(project: StudioProject, signal: AbortSignal): Promise<Reference> {
+  private async studioReference(project: StudioProject, signal: AbortSignal): Promise<{ reference: Reference; java: string }> {
     const { prepared, mods } = await this.studioGround(project, signal);
-    return openReference(await studioBuild.libraries(prepared.classpath, mods));
+    return { reference: openReference(await studioBuild.libraries(prepared.classpath, mods)), java: prepared.java };
   }
 
   /** While the AI works on a project, building, trying and deleting it are the AI's to do. */
@@ -555,16 +565,23 @@ export class Service {
       usage: { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     };
     const abort = new AbortController();
-    let reference: Promise<Reference> | undefined;
+    let reference: Promise<{ reference: Reference; java: string }> | undefined;
+    // Read once for the whole run. A try that failed is made again the next time it is asked for.
+    const looked = (signal: AbortSignal) => (reference ??= this.studioReference(project, signal).catch((error) => {
+      reference = undefined;
+      throw error;
+    }));
     const bench: Workbench = {
       project,
       build: (signal) => this.buildStudio(project.id, signal),
       test: (signal) => this.testStudio(project.id, {}, signal),
-      // Read once for the whole run. A try that failed is made again the next time it is asked for.
-      reference: (signal) => (reference ??= this.studioReference(project, signal).catch((error) => {
-        reference = undefined;
-        throw error;
-      })),
+      worldTest: (signal) => this.testStudioWorld(project.id, {}, signal),
+      reference: async (signal) => (await looked(signal)).reference,
+      // On the Java the game runs on, which the instance has for certain.
+      code: async (path, signal) => {
+        const { reference, java } = await looked(signal);
+        return codeOf(reference, path, java, signal);
+      },
     };
     const facts = [
       `Name: ${project.name}`,
@@ -595,6 +612,52 @@ export class Service {
     this.working.set(project.id, { run, name: project.name, abort, over });
     this.outside.activityChanged();
     return run;
+  }
+
+  /**
+   * Tests a Studio project in a world: builds the mod and its tests, and has a server without a window run them.
+   * The server runs in a folder of the project, so nothing of the instance is touched but its mods, which are read.
+   */
+  private async testStudioWorld(id: string, options: { timeout?: number } = {}, signal?: AbortSignal): Promise<StudioWorldTest> {
+    const project = await studio.getProject(id);
+    // Mojang's server only runs for someone who agrees to its EULA, and that is the player's to do.
+    if (this.settings.studioEula !== true) {
+      throw new Error("Testing a mod in a world starts a Minecraft server, which needs your agreement to Minecraft's EULA (https://aka.ms/MinecraftEULA). Agree under Studio's AI in the settings, or with: xlmc settings set studioEula true");
+    }
+    const build = await this.buildStudio(id, signal);
+    const none = { tests: [], problems: [], log: [] };
+    if (!build.ok) return { build, ...none };
+    if (this.building.has(project.id)) throw new Error(`${project.name} is being built already.`);
+    this.building.add(project.id);
+    const job: Job = { id: randomUUID(), title: `Testing ${project.name} in a world`, studioId: project.id, pct: 0, state: 'running' };
+    try {
+      return await this.track(job, async (update) => {
+        const { prepared, modsDir, mods } = await this.studioGround(project, signal);
+        const reference = openReference(await studioBuild.libraries(prepared.classpath, mods));
+        if (!(await reference.has(GAME_TEST))) {
+          throw new Error("Tests in a world are run by Fabric API, which isn't among the instance's mods. Add Fabric API to the instance first.");
+        }
+        const others = (await java.listRuntimes().catch(() => [])).filter((r) => r.path !== prepared.java);
+        const modJar = join(modsDir, studio.fileName(project));
+        const tests = await studioBuild.buildTests({
+          project, dir: project.folder, java: prepared.java, javaMajor: prepared.javaMajor, classpath: prepared.classpath, mods, others, modJar, signal,
+          extra: sweepSource(project.modId),
+        });
+        if (!tests.jar) return { build, ...none, problems: tests.problems };
+        update({ pct: 20 });
+        const server = await prepareServer(this.studioInstance(project).mc, prepared.loaderVersion ?? '', signal);
+        update({ pct: 40 });
+        const timeout = Number.isFinite(options?.timeout) ? Math.min(1800, Math.max(1, Math.round(options.timeout!))) : WORLD_WAIT;
+        const ran = await runWorldTests({ dir: join(project.folder, 'build', 'server'), java: prepared.java, server, mods: [...mods, modJar, tests.jar], timeout, signal });
+        const remarks = ran.registered ? await checkRegistered({ dir: project.folder, modId: project.modId, reference }, ran.registered).catch(() => []) : [];
+        const bad = ran.outcome === 'crashed' || ran.outcome === 'timeout' || ran.outcome === 'none';
+        // When the tests ran, what the server warned of that names the mod or its tests: a recipe it couldn't read, a test that failed.
+        const log = bad ? excerpt(ran.lines, 'crashed', project.modId) : ran.lines.filter((line) => line.level !== 'INFO' && line.level !== 'DEBUG' && line.text.includes(project.modId)).slice(0, 60);
+        return { build, outcome: ran.outcome, tests: ran.tests, problems: remarks, registered: ran.registered, log };
+      });
+    } finally {
+      this.building.delete(project.id);
+    }
   }
 
   /** Waits for a game that was just started to say how a mod did in it. */
@@ -887,6 +950,10 @@ export class Service {
       this.leftToTheAi(await studio.getProject(id));
       return this.testStudio(id, options);
     },
+    testStudioWorld: async (id, options) => {
+      this.leftToTheAi(await studio.getProject(id));
+      return this.testStudioWorld(id, options);
+    },
 
     studioKey: () => this.studioKeys.info(),
     setStudioKey: (key) => this.studioKeys.set(key),
@@ -922,7 +989,7 @@ export class Service {
       // Only what is on the computer already: a look at a recipe is no reason to download the game, and a build that is going on has the files.
       if (!instance?.javaMajor || this.building.has(project.id) || this.running.has(instance.id)) return [];
       const reference = await this.studioReference(project, new AbortController().signal).catch(() => undefined);
-      const items = (await reference?.names().catch(() => undefined)) ?? [];
+      const items = (await reference?.reference.names().catch(() => undefined)) ?? [];
       return [...new Set(items.flatMap((name) => {
         const [, namespace, path] = /^assets\/([a-z0-9_.-]+)\/items\/([a-z0-9_.\/-]+)\.json$/.exec(name) ?? [];
         return namespace ? [`${namespace}:${path}`] : [];

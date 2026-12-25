@@ -12,6 +12,13 @@ export interface Reference {
   read(path: string): Promise<Buffer | undefined>;
   /** Every path there is. */
   names(): Promise<string[]>;
+  /** Whether any jar has something at a path. */
+  has(path: string): Promise<boolean>;
+  /**
+   * A class together with every class written inside it, the ones without a name too, by their paths.
+   * That is what one source file was compiled into. Nothing, when no jar has the class.
+   */
+  family(path: string): Promise<Map<string, Buffer> | undefined>;
 }
 
 /** Classes the compiler made up, which no code names: the ones without a name of their own, and the notes on modules and packages. */
@@ -30,18 +37,24 @@ const ofTheGame = (path: string) => (/^(net\/minecraft|com\/mojang|net\/fabricmc
 
 /** Opens what a list of jars holds. The first jar that has a path is the one it is read from, as it is for Java. */
 export function openReference(jars: string[]): Reference {
-  let contents: Promise<Map<string, string>> | undefined;
+  let contents: Promise<{ found: Map<string, string>; unnamed: Map<string, string> }> | undefined;
   const load = async () => {
     const found = new Map<string, string>();
+    // Not for looking up, but part of the class they were written in.
+    const unnamed = new Map<string, string>();
     for (const jar of jars) {
       const zip = await openZip(jar).catch(() => undefined);
       if (!zip) continue;
-      for (const name of zip.names) if (!found.has(name) && worth(name)) found.set(name, jar);
+      for (const name of zip.names) {
+        if (worth(name)) {
+          if (!found.has(name)) found.set(name, jar);
+        } else if (name.endsWith('.class') && !name.startsWith('META-INF/') && !unnamed.has(name)) unnamed.set(name, jar);
+      }
       zip.close();
     }
-    return found;
+    return { found, unnamed };
   };
-  const all = () => (contents ??= load());
+  const all = async () => (await (contents ??= load())).found;
 
   return {
     async search(query, limit = 60) {
@@ -68,6 +81,27 @@ export function openReference(jars: string[]): Reference {
       const zip = await openZip(jar);
       try {
         return await zip.read(path);
+      } finally {
+        zip.close();
+      }
+    },
+
+    has: async (path) => (await all()).has(path),
+
+    async family(path) {
+      const { found, unnamed } = await (contents ??= load());
+      // Item$Properties was written in Item.java, and so was Item$1.
+      const outer = path.replace(/(\$[^/]*)?\.class$/, '.class');
+      const jar = found.get(outer);
+      if (!jar || !outer.endsWith('.class')) return undefined;
+      const inside = `${outer.slice(0, -6)}$`;
+      const zip = await openZip(jar);
+      try {
+        const classes = new Map([[outer, await zip.read(outer)]]);
+        for (const names of [found, unnamed]) {
+          for (const [name, from] of names) if (from === jar && name.startsWith(inside)) classes.set(name, await zip.read(name));
+        }
+        return classes;
       } finally {
         zip.close();
       }
