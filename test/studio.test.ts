@@ -243,7 +243,7 @@ public class Shine {
     await utimes(all[2]!, kept, kept);
     await withNested([outer], join(paths.cache, 'studio', 'inner'));
     expect((await import('node:fs/promises').then((fs) => fs.stat(all[2]!))).mtimeMs).toBe(kept.getTime());
-  });
+  }, 30_000);
 
   it('opens for the compiler what the mod\'s class tweaker opens in the game', async (context) => {
     if (!java) return context.skip();

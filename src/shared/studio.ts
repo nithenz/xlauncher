@@ -27,3 +27,8 @@ export function runWith(run: StudioRun, event: StudioRunEvent): StudioRun {
   const known = run.steps.some((step) => step.id === event.step.id);
   return { ...run, steps: known ? run.steps.map((step) => (step.id === event.step.id ? event.step : step)) : [...run.steps, event.step] };
 }
+
+/** The id a new item or block gets from its name: "Ruby Sword" is ruby_sword. Empty when the name has no letter or digit. */
+export function thingIdFor(name: string): string {
+  return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48).replace(/_+$/, '');
+}

@@ -256,7 +256,7 @@ describe('what the AI can reach', () => {
     const methods = Array.from({ length: 300 }, (_, n) => `   public int method${n}(int value) {\n      return value + ${n}; // ${'x'.repeat(200)}\n   }\n`);
     const code = `package big;\n\npublic class Big {\n${methods.join('\n')}\n   static {\n      int x = 1;\n   }\n\n   public static class Inner {\n      void deep() {\n         if (true) {\n         }\n      }\n   }\n}\n`;
     const at = bench(dir, {
-      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined, has: async () => true }),
+      reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async (path) => (path === 'big/Big.class' ? Buffer.alloc(1) : undefined), family: async () => undefined, names: async () => [], has: async () => true }),
       code: async (path) => ({ path, code }),
     });
     const listed = await runTool('read_game_code', { path: 'big.Big' }, at, never);
@@ -327,7 +327,7 @@ describe('what the AI can reach', () => {
   });
 
   it("draws a model of the mod's for the AI to look at, from the mod's own files first", async () => {
-    const at = bench(dir, { reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async () => undefined, family: async () => undefined, has: async () => false }) });
+    const at = bench(dir, { reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async () => undefined, family: async () => undefined, names: async () => [], has: async () => false }) });
     await runTool('draw_texture', { path: 'src/main/resources/assets/ruby/textures/block/ruby_block.png', palette: { r: '#c0392b' }, rows: ['rr', 'rr'] }, at, never);
     await runTool('write_file', { path: 'src/main/resources/assets/ruby/models/block/ruby_block.json', content: JSON.stringify({ textures: { all: 'ruby:block/ruby_block' }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: { texture: '#all' }, north: { texture: '#all' }, east: { texture: '#side' } } }] }) }, at, never);
     const shown = await runTool('preview_model', { model: 'ruby:block/ruby_block' }, at, never);

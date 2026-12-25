@@ -16,7 +16,7 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 const game = (paths: string[]): Reference => ({
   search: async () => ({ paths: [], total: 0 }),
   read: async () => undefined,
-  family: async () => undefined,
+  family: async () => undefined, names: async () => [],
   has: async (path) => paths.includes(path),
 });
 

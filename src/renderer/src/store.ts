@@ -66,6 +66,8 @@ interface State extends Omit<Snapshot, 'sessions' | 'jobs'> {
   studioSaying: Record<string, string>;
   /** Which of the two a project's page shows: what the AI did, or how the last build or try went. The newer one, until the other is picked. */
   studioShown: Record<string, 'ai' | 'build'>;
+  /** Which view of a mod Studio shows: the one where it is described, or the one where its items, blocks, recipes and textures are. */
+  studioView: 'prompt' | 'visual';
 }
 
 export const useStore = create<State>(() => ({
@@ -95,6 +97,7 @@ export const useStore = create<State>(() => ({
   studioRuns: {},
   studioSaying: {},
   studioShown: {},
+  studioView: 'prompt',
 }));
 
 const { setState: set, getState: get } = useStore;

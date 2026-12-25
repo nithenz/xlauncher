@@ -265,6 +265,27 @@ describe('trying a mod in the game', () => {
   }, 60_000);
 });
 
+describe('the Visual view', () => {
+  it('changes the mod for anyone, and asks the window before it removes something', async () => {
+    const instance = await service.program.createInstance(setup);
+    const project = await service.program.createStudioProject({ name: 'Ruby Mod', instanceId: instance.id });
+    expect((await service.api.studioVisual(project.id)).things).toEqual([]);
+    const added = await service.api.changeStudioVisual(project.id, { type: 'add', kind: 'item', name: 'Ruby' });
+    expect(added).toMatchObject({ made: 'ruby_mod:ruby', done: true, visual: { things: [{ id: 'ruby_mod:ruby', name: 'Ruby', visual: true }] } });
+    const texture = added.visual.things[0]!.texture!;
+    expect(await service.api.studioTexture(project.id, texture)).toMatchObject({ width: 16, height: 16 });
+
+    expect(await service.api.changeStudioVisual(project.id, { type: 'remove', id: 'ruby_mod:ruby' })).toMatchObject({ done: false, visual: { things: [{ id: 'ruby_mod:ruby' }] } });
+    expect(asks).toEqual(['Remove ruby_mod:ruby?']);
+    expect(await service.program.changeStudioVisual(project.id, { type: 'remove', id: 'ruby_mod:ruby' })).toMatchObject({ done: true, visual: { things: [] } });
+    await expect(service.api.changeStudioVisual(project.id, { type: 'nonsense' } as never)).rejects.toThrow("isn't a change");
+    await expect(service.api.changeStudioVisual('gone', { type: 'add', kind: 'item', name: 'Ruby' })).rejects.toThrow('no longer exists');
+    // The game's items are only listed once the instance was got ready, which nothing here did.
+    expect(await service.api.studioGameItems(project.id)).toEqual([]);
+  });
+
+});
+
 describe('testing a mod in a world', () => {
   const testFile = (folder: string) => join(folder, 'src/test/java/studio/ruby_mod/test/RubyTest.java');
   const tests = (body: string) => `package studio.ruby_mod.test;
