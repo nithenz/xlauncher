@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
-import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool } from '@shared/types';
+import type { LogLine, StudioBuild, StudioOutcome, StudioProject, StudioStep, StudioTest, StudioTool, StudioWorldOutcome, StudioWorldTest } from '@shared/types';
 import { describeClass } from './classfile';
 import type { Decompiled } from './decompile';
 import { color, encodePng, enlarge, pngSize } from './png';
@@ -19,6 +19,8 @@ export interface Workbench {
   project: StudioProject;
   build(signal: AbortSignal): Promise<StudioBuild>;
   test(signal: AbortSignal): Promise<StudioTest>;
+  /** Runs the mod's tests in a world, on a server without a window. */
+  worldTest(signal: AbortSignal): Promise<StudioWorldTest>;
   /** What the mod is built against, to look things up in. */
   reference(signal: AbortSignal): Promise<Reference>;
   /** The Java code of a class the mod is built against, by its path there. Nothing, when there is no such class. */
@@ -116,6 +118,14 @@ const OUTCOMES: Record<StudioOutcome, [line: string, told: string]> = {
   ignored: ["The game didn't take it for a mod", "ignored: the game started fine, but the mod isn't in its list of mods. Its fabric.mod.json is the first place to look."],
   closed: ['The game closed early', 'closed: the game ended before it said whether the mod loaded.'],
   timeout: ["The game didn't say in time", "timeout: the game was still starting when the wait ran out, so it isn't known whether the mod loaded."],
+};
+
+const WORLDS: Record<StudioWorldOutcome, [line: string, told: string]> = {
+  passed: ['The tests passed', 'passed: the server ran every test, and each one that has to pass did.'],
+  failed: ['Tests failed', 'failed: the server ran the tests, and at least one that has to pass did not.'],
+  crashed: ['The server crashed', 'crashed: the server stopped with an error before it had run the tests. Its log says why.'],
+  timeout: ["The server didn't finish in time", "timeout: the server was still running when the wait ran out, so it was stopped. A test that waits for something that never comes true does this when its maxTicks is very high."],
+  none: ['No tests were run', 'none: the server started and stopped fine, but ran no test of the mod. Tests are public methods marked @GameTest in classes under src/test/java.'],
 };
 
 type Input = Record<string, unknown>;
@@ -474,6 +484,37 @@ const SPECS: Record<StudioTool, Spec> = {
         result: line,
         build: test.build,
         outcome: test.outcome,
+      };
+    },
+  },
+
+  test_in_world: {
+    description: "Runs the mod's tests in a world. It builds the mod and the tests under src/test/java, starts a Minecraft server without a window, and has it run every test in an empty world of its own. It answers with how each test went, with what a failed one said, and with what the server's log says about the mod. This is how you show that something works and doesn't only load: that a machine turns its input into its output, that a block keeps what was put in it, that a recipe gives what it should. The player's worlds and screen are left alone, and it is quicker than a try in the game. It needs Fabric API in the instance. A test is a public method, not static, that returns nothing, takes one GameTestHelper and is marked @GameTest (net.fabricmc.fabric.api.gametest.v1.GameTest), in a class with a public constructor without arguments. Write no fabric.mod.json for the tests: Studio lists the classes itself. Each test gets an empty space of 8 by 8 by 8 blocks: put blocks and items there through the helper, let ticks pass, and say what has to be true. A test passes when it calls the helper's succeed, and fails when a check throws or its ticks run out, which is 20 unless maxTicks on the annotation says more. Read net.minecraft.gametest.framework.GameTestHelper with read_game before you write the first test, because its methods differ between versions. It also tells you which items and blocks the mod registered that have no model, name or loot table, even with no tests written yet.",
+    properties: {},
+    required: [],
+    title: () => 'Testing the mod in a world',
+    run: async (_input, bench, signal) => {
+      const test = await bench.worldTest(signal);
+      const remarks = test.problems.map((p) => `${p.file || 'the project'}${p.line ? `:${p.line}` : ''}: ${p.error ? 'error' : 'remark'}: ${p.text}`);
+      if (!test.outcome) {
+        if (!test.build.ok) return { text: `${buildText(test.build)}\nSo no server was started.`, failed: true, result: buildLine(test.build), build: test.build };
+        return { text: ["The mod built, but its tests didn't, so no server was started.", ...remarks].join('\n'), failed: true, result: `${count(test.problems.filter((p) => p.error).length, 'mistake')} in the tests`, build: test.build };
+      }
+      const [line, told] = WORLDS[test.outcome];
+      const failed = test.tests.filter((t) => !t.ok);
+      const cases = test.tests.map((t) => `${t.ok ? 'passed' : t.required ? 'FAILED' : "failed, but needn't pass"}  ${t.name}${t.seconds === undefined ? '' : `  ${t.seconds} s`}${t.message ? `\n    ${t.message}` : ''}`);
+      const { registered } = test;
+      return {
+        text: [
+          `The tests in a world ended as ${told}`,
+          ...(cases.length ? ['', ...cases] : []),
+          ...(registered ? ['', `The mod registered ${count(registered.items.length, 'item')} and ${count(registered.blocks.length, 'block')}${registered.items.length + registered.blocks.length ? `: ${[...new Set([...registered.items, ...registered.blocks])].slice(0, 80).join(', ')}` : ''}.`] : []),
+          ...(remarks.length ? ['', 'What it registered and has no files for:', ...remarks] : []),
+          ...(test.log.length ? ['', "What the server's log says about it:", ...test.log.map(logText)] : []),
+        ].join('\n'),
+        failed: test.outcome !== 'passed',
+        result: test.outcome === 'passed' || test.outcome === 'failed' ? `${test.tests.length - failed.length} of ${count(test.tests.length, 'test')} passed` : line,
+        build: test.build,
       };
     },
   },

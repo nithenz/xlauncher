@@ -268,3 +268,36 @@ export async function checkFiles({ dir, modId, reference }: CheckInput): Promise
   if (once.length <= LIMIT) return once;
   return [...once.slice(0, LIMIT), { file: '', line: 0, error: false, text: `… and ${once.length - LIMIT} more remarks about the mod's files.` }];
 }
+
+/**
+ * Holds what a mod registered with the game, as a server said it, against the mod's files. This
+ * finds what looking at the files alone can't: an item the code registers that has no file at all.
+ * What checkFiles says already, because one of the item's files is there, isn't said again.
+ */
+export async function checkRegistered({ dir, modId, reference }: CheckInput, registered: { items: string[]; blocks: string[] }): Promise<StudioProblem[]> {
+  const files = new Set<string>();
+  for (const from of RESOURCES) for (const name of await filesIn(join(dir, from))) files.add(name);
+  const langFile = `src/main/resources/assets/${modId}/lang/en_us.json`;
+  const names = await readFile(join(dir, langFile), 'utf8').then((text) => JSON.parse(text) as Json, () => undefined);
+  const named = (key: string) => isObject(names) && typeof names[key] === 'string';
+  const own = (ids: string[]) => ids.flatMap((full) => (full.startsWith(`${modId}:`) ? [full.slice(modId.length + 1)] : []));
+  const [items, blocks, loot] = await Promise.all([KNOWN.items, KNOWN.blocks, KNOWN.loot].map((path) => reference.has(path)));
+  const remarks: StudioProblem[] = [];
+  const remark = (file: string, text: string) => void remarks.push({ file, line: 0, error: false, text });
+  const blockNames = new Set(own(registered.blocks));
+
+  for (const name of own(registered.items)) {
+    const defined = files.has(`assets/${modId}/items/${name}.json`);
+    const hasName = named(`item.${modId}.${name}`) || named(`block.${modId}.${name}`);
+    if (items && !defined && !named(`item.${modId}.${name}`)) remark('', `The mod registers the item ${modId}:${name}, which has no definition at assets/${modId}/items/${name}.json. Without one it shows as the missing texture.`);
+    if (!hasName && !defined) remark(langFile, `"${blockNames.has(name) ? 'block' : 'item'}.${modId}.${name}" is missing, so the player sees that key instead of the name of the item the mod registers.`);
+  }
+  for (const name of blockNames) {
+    const stated = files.has(`assets/${modId}/blockstates/${name}.json`);
+    if (stated) continue;
+    if (blocks && !named(`block.${modId}.${name}`)) remark('', `The mod registers the block ${modId}:${name}, which has no block states at assets/${modId}/blockstates/${name}.json. Without them it shows as the missing texture.`);
+    if (!named(`block.${modId}.${name}`) && !own(registered.items).includes(name)) remark(langFile, `"block.${modId}.${name}" is missing, so the player sees that key instead of the name of the block the mod registers.`);
+    if (loot && !files.has(`data/${modId}/loot_table/blocks/${name}.json`)) remark('', `The block ${modId}:${name} has no loot table at data/${modId}/loot_table/blocks/${name}.json, so it drops nothing when it is broken. Leave it like that only if that is meant.`);
+  }
+  return remarks.slice(0, LIMIT);
+}

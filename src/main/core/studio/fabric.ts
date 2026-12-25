@@ -80,6 +80,7 @@ Since 26.1 the game isn't obfuscated. Its classes go by Mojang's own names, not 
 Where things go:
 - src/main/java holds the code that runs everywhere, in the game and on a server.
 - src/client/java holds the code that only the game's window runs: rendering, screens, key bindings. Code under src/main/java can't use it.
+- src/test/java holds tests in a world, which test_in_world runs on a server. They are built into a mod of their own that the player's game never gets, so the mod's own code can't use them. src/test/resources is there for what only the tests need.
 - src/main/resources holds fabric.mod.json, assets/<mod id>/ for textures, models and translations, and data/<mod id>/ for recipes, loot tables and tags. src/client/resources is there for what only the window needs.
 - Text the player sees goes into assets/<mod id>/lang/en_us.json.
 
@@ -235,6 +236,51 @@ function run(java: string, args: string[], cwd: string, signal?: AbortSignal): P
   });
 }
 
+/** Shows at most this many problems. The first ones usually cause the rest. */
+const PROBLEM_LIMIT = 50;
+
+interface CompileInput {
+  /** The project's folder, which the folders with code are in and problems are named from. */
+  dir: string;
+  /** The folders with the code, from the project's folder. Ones without any code are left out. */
+  folders: string[];
+  /** Where the classes go. */
+  classes: string;
+  /** Where the compiler's options are written down for it. */
+  options: string;
+  java: string;
+  javaMajor: number;
+  /** Every jar the code is compiled against. */
+  against: string[];
+  others: OtherJava[];
+  signal?: AbortSignal;
+}
+
+/** Compiles the Java code in some folders of a project. Resolves to what the compiler found. */
+async function compile({ dir, folders, classes, options: optionsFile, java, javaMajor, against, others, signal }: CompileInput): Promise<StudioProblem[]> {
+  const sources: string[] = [];
+  for (const source of folders) if ((await filesIn(join(dir, source))).some((file) => file.endsWith('.java'))) sources.push(join(dir, source));
+  if (!sources.length) return [];
+  const [compiler, jar] = await Promise.all([compilerJava(java, others), ensureCompiler(signal)]);
+  const options = [
+    // The compiler may be older than a Java that comes out after it. It then writes for the newest one it knows.
+    `-${Math.min(javaMajor, COMPILER.newest)}`, '-proc:none', '-nowarn', '-Xemacs', '-encoding', 'UTF-8',
+    ...(compiler.system ? ['--system', quoted(compiler.system)] : []),
+    '-d', quoted(classes),
+    ...(against.length ? ['-cp', quoted(against.join(delimiter))] : []),
+    ...sources.map(quoted),
+  ];
+  // In a file, because the list of libraries alone can be longer than a command may be on Windows.
+  await writeFile(optionsFile, options.join('\n'));
+  const { code, output } = await run(compiler.java, ['-jar', jar, `@${optionsFile}`], dir, signal);
+  signal?.throwIfAborted();
+  const problems = readProblems(output, dir);
+  if (code !== 0 && !problems.some((p) => p.error)) {
+    problems.push({ file: '', line: 0, error: true, text: output.trim().split(/\r?\n/).slice(-6).join('\n') || `The compiler stopped with ${code ?? 'a signal'}.` });
+  }
+  return problems;
+}
+
 export interface BuildInput {
   project: StudioProject;
   /** The project's folder. */
@@ -257,8 +303,6 @@ export interface BuildOutput {
   jar?: string;
 }
 
-/** Shows at most this many problems. The first ones usually cause the rest. */
-const PROBLEM_LIMIT = 50;
 
 /** Compiles the project's code against the instance and packs it, with its other files, into one jar. */
 export async function build({ project, dir, java, javaMajor, classpath, mods, others, signal }: BuildInput): Promise<BuildOutput> {
@@ -268,29 +312,7 @@ export async function build({ project, dir, java, javaMajor, classpath, mods, ot
   await mkdir(classes, { recursive: true });
   const problems: StudioProblem[] = [];
 
-  const sources: string[] = [];
-  for (const source of SOURCES) if ((await filesIn(join(dir, source))).some((file) => file.endsWith('.java'))) sources.push(join(dir, source));
-  if (sources.length) {
-    const [compiler, jar] = await Promise.all([compilerJava(java, others), ensureCompiler(signal)]);
-    const against = await libraries(classpath, mods);
-    const options = [
-      // The compiler may be older than a Java that comes out after it. It then writes for the newest one it knows.
-      `-${Math.min(javaMajor, COMPILER.newest)}`, '-proc:none', '-nowarn', '-Xemacs', '-encoding', 'UTF-8',
-      ...(compiler.system ? ['--system', quoted(compiler.system)] : []),
-      '-d', quoted(classes),
-      ...(against.length ? ['-cp', quoted(against.join(delimiter))] : []),
-      ...sources.map(quoted),
-    ];
-    // In a file, because the list of libraries alone can be longer than a command may be on Windows.
-    const optionsFile = join(out, 'compiler-options.txt');
-    await writeFile(optionsFile, options.join('\n'));
-    const { code, output } = await run(compiler.java, ['-jar', jar, `@${optionsFile}`], dir, signal);
-    signal?.throwIfAborted();
-    problems.push(...readProblems(output, dir));
-    if (code !== 0 && !problems.some((p) => p.error)) {
-      problems.push({ file: '', line: 0, error: true, text: output.trim().split(/\r?\n/).slice(-6).join('\n') || `The compiler stopped with ${code ?? 'a signal'}.` });
-    }
-  }
+  problems.push(...(await compile({ dir, folders: SOURCES, classes, options: join(out, 'compiler-options.txt'), java, javaMajor, against: await libraries(classpath, mods), others, signal })));
 
   const files = new Map<string, string>();
   for (const from of [classes, ...RESOURCES.map((r) => join(dir, r))]) for (const name of await filesIn(from)) files.set(name, join(from, name));
@@ -316,4 +338,80 @@ export async function build({ project, dir, java, javaMajor, classpath, mods, ot
     ...[...files].map(([name, path]) => ({ name, data: () => readFile(path) })),
   ]);
   return { problems: shown, jar };
+}
+
+/** Where a mod's tests in a world are: code that sets up a small scene and says what has to come true in it. */
+export const TEST_SOURCES = ['src/test/java'];
+const TEST_RESOURCES = ['src/test/resources'];
+
+export interface TestBuildInput extends BuildInput {
+  /** The built mod, which the tests are compiled against. */
+  modJar: string;
+  /** Code that Studio adds to the mod's own tests. When it doesn't compile it is left out, and the mod's tests run without it. */
+  extra?: { path: string; name: string; text: string };
+}
+
+export interface TestBuildOutput {
+  problems: StudioProblem[];
+  /** The tests as a mod of their own, which only the test server gets. Missing when they didn't build. */
+  jar?: string;
+  /** The classes with tests in them, by their full names. */
+  classes: string[];
+  /** Whether the code Studio adds is in it. */
+  extra: boolean;
+}
+
+/**
+ * Builds a mod's tests into a mod of their own, next to the mod and not inside it, so that what a
+ * player gets has no tests in it. Its fabric.mod.json is written here: every class under
+ * src/test/java that marks a method with @GameTest is listed as an entry point for Fabric API's
+ * game tests, which is how the server finds them.
+ */
+export async function buildTests({ project, dir, java, javaMajor, classpath, mods, others, modJar, extra, signal }: TestBuildInput): Promise<TestBuildOutput> {
+  const out = join(dir, 'build');
+  const classes = join(out, 'test-classes');
+  await rm(classes, { recursive: true, force: true });
+  await mkdir(classes, { recursive: true });
+  const against = [...(await libraries(classpath, mods)), modJar];
+  const shared = { dir, java, javaMajor, others, signal };
+
+  const problems = await compile({ ...shared, folders: TEST_SOURCES, classes, options: join(out, 'test-compiler-options.txt'), against });
+  const entries: string[] = [];
+  for (const from of TEST_SOURCES) {
+    for (const name of (await filesIn(join(dir, from))).filter((file) => file.endsWith('.java'))) {
+      if (/@GameTest\b/.test(await readFile(join(dir, from, name), 'utf8'))) entries.push(name.slice(0, -5).replaceAll('/', '.'));
+    }
+  }
+  if (problems.some((p) => p.error)) return { problems: problems.slice(0, PROBLEM_LIMIT), classes: entries, extra: false };
+
+  let added = false;
+  if (extra) {
+    // On its own, and against the tests' classes only in that it shares their folder: a mistake in it is Studio's, not the mod's.
+    const own = join(out, 'sweep');
+    await rm(own, { recursive: true, force: true });
+    await mkdir(dirname(join(own, 'java', extra.path)), { recursive: true });
+    await writeFile(join(own, 'java', extra.path), extra.text);
+    const found = await compile({ ...shared, folders: ['build/sweep/java'], classes, options: join(out, 'sweep-compiler-options.txt'), against }).catch(() => undefined);
+    added = !!found && !found.some((p) => p.error);
+  }
+
+  const files = new Map<string, string>();
+  for (const from of [classes, ...TEST_RESOURCES.map((r) => join(dir, r))]) for (const name of await filesIn(from)) files.set(name, join(from, name));
+  files.delete('fabric.mod.json');
+  const about = {
+    schemaVersion: 1,
+    id: `${project.modId}_tests`,
+    version: '0.0.0',
+    name: `${project.name}: tests`,
+    environment: '*',
+    entrypoints: { 'fabric-gametest': [...entries, ...(added ? [extra!.name] : [])] },
+    depends: { [project.modId]: '*' },
+  };
+  const jar = join(out, `${project.modId}-tests.jar`);
+  await writeZip(jar, [
+    { name: 'META-INF/MANIFEST.MF', data: () => Buffer.from('Manifest-Version: 1.0\r\nCreated-By: XLauncher Studio\r\n\r\n') },
+    { name: 'fabric.mod.json', data: () => Buffer.from(JSON.stringify(about, null, 2)) },
+    ...[...files].map(([name, path]) => ({ name, data: () => readFile(path) })),
+  ]);
+  return { problems: problems.slice(0, PROBLEM_LIMIT), jar, classes: entries, extra: added };
 }

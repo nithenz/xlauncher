@@ -228,6 +228,7 @@ const modelName = (id: string) => STUDIO_MODELS.find(([model]) => model === id)?
 /** The key that lets Studio's AI work on the player's own Anthropic account, and which model it works with. The key is never shown again. */
 function StudioAi() {
   const model = useStore((s) => s.settings.studioModel);
+  const eula = useStore((s) => s.settings.studioEula);
   const advanced = useAdvanced();
   const [key, reload] = useLoad(() => xl.studioKey(), []);
   const [typed, setTyped] = useState('');
@@ -305,6 +306,14 @@ function StudioAi() {
           <Select id="set-model" className="small" value={model} choices={models.map(([value, label]) => ({ value, label }))} onChange={(studioModel) => saveSettings({ studioModel })} />
         </div>
       )}
+      {/* Mojang's server only runs for someone who agrees to its EULA, and that is nobody's to do but the player's. */}
+      <div className="toggle">
+        <span>
+          Test mods in a world. This starts a Minecraft server without a window, and by turning it on you agree to{' '}
+          <button type="button" className="link" onClick={() => void attempt(xl.openExternal('https://aka.ms/MinecraftEULA'))}>Minecraft's EULA</button>
+        </span>
+        <Switch label="Test mods in a world" on={eula} onChange={(studioEula) => saveSettings({ studioEula })} />
+      </div>
     </section>
   );
 }

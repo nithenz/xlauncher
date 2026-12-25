@@ -19,6 +19,13 @@ vi.mock('../src/main/core/launch', async (original) => ({
   }),
 }));
 
+/** What a test server is made of. Here it is a stand-in server, built in the test. */
+const server = vi.hoisted(() => ({ made: undefined as unknown }));
+vi.mock('../src/main/core/studio/server', async (original) => ({
+  ...(await original<typeof import('../src/main/core/studio/server')>()),
+  prepareServer: vi.fn(async () => server.made),
+}));
+
 const { exists } = await import('../src/main/core/files');
 const { gameDir } = await import('../src/main/core/instances');
 const { host } = await import('../src/main/core/platform');
@@ -63,6 +70,7 @@ beforeEach(async () => {
   await service.start();
   await bringCompiler();
   if (!java || !made) return;
+  server.made = { jar: made.game, classpath: [made.api, made.server], mainClass: 'server.Main' };
   game.prepared = {
     version: { id: '26.1', mainClass: 'game.Main', libraries: [] },
     target: host,
@@ -254,5 +262,110 @@ describe('trying a mod in the game', () => {
     game.thenJava = join(data, 'no', 'such', 'java');
     await expect(service.program.testStudioProject(project.id)).rejects.toThrow("Couldn't start Java");
     expect((await service.program.snapshot()).sessions).toMatchObject([{ phase: 'ended' }]);
+  }, 60_000);
+});
+
+describe('testing a mod in a world', () => {
+  const testFile = (folder: string) => join(folder, 'src/test/java/studio/ruby_mod/test/RubyTest.java');
+  const tests = (body: string) => `package studio.ruby_mod.test;
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import studio.ruby_mod.RubyMod;
+
+public class RubyTest {
+${body}
+}
+`;
+  const passing = '    @GameTest\n    public void knowsItsName(GameTestHelper helper) {\n        if (!RubyMod.MOD_ID.equals("ruby_mod")) helper.fail("wrong id");\n        helper.succeed();\n    }\n';
+
+  async function ready() {
+    const instance = await service.program.createInstance(setup);
+    const project = await service.program.createStudioProject({ name: 'Ruby Mod', instanceId: instance.id });
+    return { instance, project };
+  }
+
+  it("waits for the player's agreement to the EULA, and for Fabric API", async (context) => {
+    if (!java || !made) return context.skip();
+    const { project } = await ready();
+    await expect(service.program.testStudioWorld(project.id)).rejects.toThrow("agreement to Minecraft's EULA");
+    expect(await exists(join(project.folder, 'build'))).toBe(false);
+    await service.program.setSettings({ studioEula: true });
+    // An instance whose mods don't bring the tests' own marks has nothing to run them with.
+    Object.assign(game.prepared as object, { classpath: [made.loader, made.game] });
+    await expect(service.program.testStudioWorld(project.id)).rejects.toThrow('Add Fabric API to the instance first');
+    expect(await exists(join(project.folder, 'build', 'server'))).toBe(false);
+  }, 30_000);
+
+  it('builds the tests into a mod of their own, runs them on a server and says how each went', async (context) => {
+    if (!java || !made) return context.skip();
+    const { instance, project } = await ready();
+    await service.program.setSettings({ studioEula: true });
+    await change(project.folder, 'LOGGER.info("ruby_mod is ready");', 'net.minecraft.core.registries.BuiltInRegistries.ITEM.register("ruby_mod:ruby");\n        net.minecraft.core.registries.BuiltInRegistries.BLOCK.register("ruby_mod:ruby_block");\n        net.minecraft.core.registries.BuiltInRegistries.ITEM.register("ruby_mod:ruby_block");\n        LOGGER.info("ruby_mod is ready");');
+    await mkdir(join(project.folder, 'src/test/java/studio/ruby_mod/test'), { recursive: true });
+    await writeFile(testFile(project.folder), tests(`${passing}
+    @GameTest(maxTicks = 100)
+    public void smeltsRuby(GameTestHelper helper) {
+        helper.fail("Expected <ruby> & got \\"nothing\\"");
+    }
+
+    @GameTest(required = false)
+    public void needNotPass(GameTestHelper helper) {
+    }
+
+    public void notATest(GameTestHelper helper) {
+        helper.fail("never run");
+    }
+`));
+    const test = await service.program.testStudioWorld(project.id);
+    expect(test.build).toMatchObject({ ok: true });
+    expect(test.outcome).toBe('failed');
+    expect([...test.tests].sort((a, b) => (a.name < b.name ? -1 : 1))).toEqual([
+      { name: 'ruby_mod_tests:rubytest_knowsitsname', ok: true, required: true, seconds: 0.05 },
+      { name: 'ruby_mod_tests:rubytest_neednotpass', ok: false, required: false, seconds: 0.05, message: "Didn't succeed within 20 ticks" },
+      { name: 'ruby_mod_tests:rubytest_smeltsruby', ok: false, required: true, seconds: 0.05, message: 'Expected <ruby> & got "nothing"' },
+    ]);
+    // What the mod registered comes from the test that Studio adds, which isn't one of the mod's own.
+    expect(test.registered).toEqual({ items: ['ruby_mod:ruby', 'ruby_mod:ruby_block'], blocks: ['ruby_mod:ruby_block'] });
+    expect(test.log.map((line) => line.text)).toEqual(expect.arrayContaining([expect.stringContaining('rubytest_smeltsruby failed!')]));
+    expect(test.log.some((line) => line.text.includes('[studio]'))).toBe(false);
+    // The stand-in game has none of the files the checks go by, so only what needs none of them is said.
+    expect(test.problems.map((p) => p.text)).toEqual([
+      expect.stringContaining('"item.ruby_mod.ruby" is missing'),
+      expect.stringContaining('"block.ruby_mod.ruby_block" is missing'),
+    ]);
+    expect(events.job?.map((j) => [j.title, j.state])).toEqual(expect.arrayContaining([['Testing Ruby Mod in a world', 'done']]));
+
+    // The server ran in the project, with the mod, its tests and nothing of them in the instance.
+    const server = join(project.folder, 'build', 'server');
+    expect((await readdir(join(server, 'mods'))).sort()).toEqual(['ruby_mod-studio.jar', 'ruby_mod-tests.jar']);
+    expect((await readdir(join(gameDir(instance.id), 'mods'))).sort()).toEqual(['ruby_mod-studio.jar']);
+    expect(await exists(join(gameDir(instance.id), 'eula.txt'))).toBe(false);
+
+    // With the failing one mended, it passes.
+    await writeFile(testFile(project.folder), tests(passing));
+    expect(await service.program.testStudioWorld(project.id)).toMatchObject({ outcome: 'passed', tests: [{ name: 'ruby_mod_tests:rubytest_knowsitsname', ok: true }] });
+  }, 60_000);
+
+  it("says what is wrong with tests that don't build, and when there are none", async (context) => {
+    if (!java || !made) return context.skip();
+    const { project } = await ready();
+    await service.program.setSettings({ studioEula: true });
+    // Without tests of its own the server still says what the mod registered.
+    expect(await service.program.testStudioWorld(project.id)).toMatchObject({ outcome: 'none', tests: [], registered: { items: [], blocks: [] } });
+
+    await mkdir(join(project.folder, 'src/test/java/studio/ruby_mod/test'), { recursive: true });
+    await writeFile(testFile(project.folder), tests('    @GameTest\n    public void broken(GameTestHelper helper) {\n        helper.succeed()\n    }\n'));
+    const test = await service.program.testStudioWorld(project.id);
+    expect(test.outcome).toBeUndefined();
+    expect(test.build.ok).toBe(true);
+    expect(test.problems).toEqual([expect.objectContaining({ file: 'src/test/java/studio/ruby_mod/test/RubyTest.java', line: 10, error: true })]);
+
+    // A mod that breaks the server while it starts.
+    await writeFile(testFile(project.folder), tests(passing));
+    await change(project.folder, 'LOGGER.info("ruby_mod is ready");', 'throw new IllegalStateException("no rubies today");');
+    const crashed = await service.program.testStudioWorld(project.id);
+    expect(crashed).toMatchObject({ outcome: 'crashed', tests: [] });
+    expect(crashed.log.map((line) => line.text)).toEqual(expect.arrayContaining([expect.stringContaining('no rubies today')]));
   }, 60_000);
 });

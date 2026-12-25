@@ -55,6 +55,8 @@ export interface Model {
 export const TURNS = 80;
 /** How often one run may start the game. Every try takes the player's computer for a minute or more. */
 export const TRIES = 10;
+/** How often one run may test in a world. A server takes nobody's screen, so this is only there to end a run that goes in circles. */
+export const WORLD_TRIES = 25;
 /** How often in a row an answer may fail to arrive whole before the run gives up. */
 const CUT_OFFS = 2;
 const NOTE_LENGTH = 600;
@@ -73,12 +75,13 @@ The player is often not a programmer. While you work they see short lines about 
 - Before you write something the game already has a kind of, read how the game does it. read_game_code shows the code inside a class: for a machine, the game's furnace and its block, menu and screen; for a tool, the game's own. Follow what it does for saving, for telling the window, and for what runs on which side, and don't guess at those.
 - Build after you change code, and fix what the compiler finds before you go on. A build also remarks on the mod's other files: a model, texture, name or loot table that is missing, a recipe that names what isn't there. Fix those too. They are what a player would see and a try can't.
 - Once it builds, try it in the game. A try starts the real game on the player's computer and takes a minute or more, so try when you expect it to work, not to find out whether it compiles. If the game crashes or leaves the mod out, read what its log says, fix the cause and try again.
+- What does something in a world gets a test in a world: a machine, a block that holds things, anything that ticks. Write a test under src/test/java that sets the scene up and says what has to come true, and run it with test_in_world. Do this before the try in the game, because it is quicker and tells you more. When test_in_world says that Fabric API or the player's agreement is missing, go on without it and say so at the end.
 - A try only tells that the game reached its title screen with the mod loaded. Nobody plays, so it can't tell whether an item looks right or a recipe works. Check those by reading your files against the game's own, and say plainly at the end what a try showed and what it couldn't.
 - You are done when the request is made and the last try loaded. If you can't get there, stop and say what stands in the way. Don't try the same thing again and again.
 
 # What you can and can't do
 
-Your tools are all there is: the project's files, textures you draw, looking things up in the game and reading its code, building and trying. There is no shell and no internet, and nothing outside the project's folder can be read or written. When a request needs something you can't make or get this way, such as a sound, a model from a modelling program or another mod that isn't in the instance, make what you can and say what is missing.
+Your tools are all there is: the project's files, textures you draw, looking things up in the game and reading its code, building, testing in a world and trying. There is no shell and no internet, and nothing outside the project's folder can be read or written. When a request needs something you can't make or get this way, such as a sound, a model from a modelling program or another mod that isn't in the instance, make what you can and say what is missing.
 
 # Care
 
@@ -202,6 +205,7 @@ export async function work(job: Work): Promise<void> {
     const system = `${SYSTEM}\n\n${job.guide}`;
     const messages: Turn[] = [{ role: 'user', content: await brief(job) }];
     let tries = 0;
+    let worlds = 0;
     let cutOffs = 0;
 
     for (let turn = 0; turn < TURNS; turn++) {
@@ -301,8 +305,11 @@ export async function work(job: Work): Promise<void> {
           result = { text: "INVALID_JSON: the input of this call didn't arrive as whole JSON, so nothing was done. Send the call again.", failed: true, result: "Didn't arrive whole" };
         } else if (call.name === 'test_in_game' && tries >= TRIES) {
           result = { text: `The game has been started ${TRIES} times for this request, and that is as often as one request may. Stop here, and tell the player what works and what doesn't.`, failed: true, result: 'Too many tries' };
+        } else if (call.name === 'test_in_world' && worlds >= WORLD_TRIES) {
+          result = { text: `The mod has been tested in a world ${WORLD_TRIES} times for this request, and that is as often as one request may. Stop here, and tell the player what works and what doesn't.`, failed: true, result: 'Too many tests' };
         } else {
           if (call.name === 'test_in_game') tries++;
+          if (call.name === 'test_in_world') worlds++;
           result = await runTool(call.name, call.input, bench, signal);
         }
         end(step, { state: result.failed ? 'failed' : 'done', result: result.result, build: result.build, outcome: result.outcome });

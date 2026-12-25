@@ -2,9 +2,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkFiles } from '../src/main/core/studio/check';
+import { checkFiles, checkRegistered } from '../src/main/core/studio/check';
 import { encodePng } from '../src/main/core/studio/png';
 import type { Reference } from '../src/main/core/studio/reference';
+import { readReport } from '../src/main/core/studio/server';
 import { writeFiles } from './studio-kit';
 
 let dir: string;
@@ -158,5 +159,48 @@ describe("checking a mod's files", () => {
     const found = await check(many);
     expect(found).toHaveLength(41);
     expect(found.at(-1)!.text).toBe("… and 20 more remarks about the mod's files.");
+  });
+});
+
+describe("reading a server's report", () => {
+  it('takes each test with how it went, whatever the quotes hold', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<testsuite name="Game Tests" timestamp="2026-12-25T01:00:00">
+  <testcase classname="ruby_tests:a" name="ruby_tests:a" time="0.25"/>
+  <testcase classname="ruby_tests:b" name="ruby_tests:b" time="1.0">
+    <failure message="(1, 2, 3) Expected &lt;ruby&gt; &amp; got &quot;air&quot; -> none"/>
+  </testcase>
+  <testcase name="ruby_tests:c" time="0.05"><skipped message="Timed out"/></testcase>
+  <testcase name="ruby_tests:d"><error message="boom">at a.b.C</error></testcase>
+</testsuite>`;
+    expect(readReport(xml)).toEqual([
+      { name: 'ruby_tests:a', ok: true, required: true, seconds: 0.25 },
+      { name: 'ruby_tests:b', ok: false, required: true, seconds: 1, message: '(1, 2, 3) Expected <ruby> & got "air" -> none' },
+      { name: 'ruby_tests:c', ok: false, required: false, seconds: 0.05, message: 'Timed out' },
+      { name: 'ruby_tests:d', ok: false, required: true, message: 'boom' },
+    ]);
+    expect(readReport('')).toEqual([]);
+    expect(readReport('not a report at all')).toEqual([]);
+  });
+});
+
+describe('holding what the server says is registered against the files', () => {
+  it('finds what has no file at all, and leaves what checkFiles says already', async () => {
+    await check();
+    const input = { dir, modId: 'ruby', reference: GAME };
+    expect(await checkRegistered(input, { items: ['ruby:ruby', 'ruby:ruby_block', 'minecraft:stick'], blocks: ['ruby:ruby_block'] })).toEqual([]);
+    const found = await checkRegistered(input, { items: ['ruby:ruby', 'ruby:wand', 'ruby:lamp'], blocks: ['ruby:lamp', 'ruby:crop'] });
+    expect(found.map((p) => p.text)).toEqual([
+      expect.stringContaining('registers the item ruby:wand, which has no definition'),
+      expect.stringContaining('"item.ruby.wand" is missing'),
+      expect.stringContaining('registers the item ruby:lamp, which has no definition'),
+      expect.stringContaining('"block.ruby.lamp" is missing'),
+      expect.stringContaining('registers the block ruby:lamp, which has no block states'),
+      expect.stringContaining('ruby:lamp has no loot table'),
+      expect.stringContaining('registers the block ruby:crop, which has no block states'),
+      expect.stringContaining('"block.ruby.crop" is missing'),
+      expect.stringContaining('ruby:crop has no loot table'),
+    ]);
+    expect(found.every((p) => !p.error)).toBe(true);
   });
 });

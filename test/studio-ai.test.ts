@@ -13,7 +13,7 @@ import { color, encodePng, enlarge, pngSize } from '../src/main/core/studio/png'
 import { openReference } from '../src/main/core/studio/reference';
 import { describeCall, inside, runTool, TOOLS, type Workbench } from '../src/main/core/studio/tools';
 import { runWith } from '../src/shared/studio';
-import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent } from '../src/shared/types';
+import { STUDIO_TOOLS, type StudioBuild, type StudioProject, type StudioRun, type StudioRunEvent, type StudioWorldTest } from '../src/shared/types';
 import { bringCompiler, kit, standIns } from './studio-kit';
 
 const java = await kit();
@@ -111,6 +111,7 @@ const bench = (folder: string, more: Partial<Workbench> = {}): Workbench => ({
   project: project(folder),
   build: async () => built,
   test: async () => ({ build: built, outcome: 'loaded', log: [] }),
+  worldTest: async () => ({ build: built, outcome: 'passed', tests: [], problems: [], log: [] }),
   reference: async () => openReference(made ? [made.api, made.game] : []),
   code: async (path, signal) => codeOf(openReference(made ? [made.api, made.game] : []), path, java!.java, signal),
   ...more,
@@ -267,6 +268,41 @@ describe('what the AI can reach', () => {
     expect(listed.text).not.toContain('static {');
     expect((await runTool('read_game_code', { path: 'big.Big', from_line: 4, to_line: 6 }, at, never)).text).toContain('5:       return value + 0;');
     expect(await runTool('read_game_code', { path: 'big.Big', from_line: 1, to_line: 1000 }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('fewer lines') });
+  });
+
+  it('tells how each test in a world went, and what the mod registered without files', async () => {
+    const world = (test: Partial<StudioWorldTest>) => runTool('test_in_world', {}, bench(dir, { worldTest: async () => ({ build: built, tests: [], problems: [], log: [], ...test }) }), never);
+    const failed = await world({
+      outcome: 'failed',
+      tests: [
+        { name: 'ruby_tests:machine_smelts', ok: true, required: true, seconds: 0.5 },
+        { name: 'ruby_tests:machine_keeps', ok: false, required: true, message: 'Expected ruby at 1, 2, 1' },
+        { name: 'ruby_tests:machine_glows', ok: false, required: false },
+      ],
+      registered: { items: ['ruby:ruby', 'ruby:crusher'], blocks: ['ruby:crusher'] },
+      problems: [{ file: '', line: 0, error: false, text: 'The mod registers the item ruby:ruby, which has no definition.' }],
+      log: [{ time: '12:00:00', level: 'ERROR', text: 'ruby_tests:machine_keeps failed!' }],
+    });
+    expect(failed).toMatchObject({ failed: true, result: '1 of 3 tests passed', build: built });
+    expect(failed.text).toContain('ended as failed:');
+    expect(failed.text).toContain('passed  ruby_tests:machine_smelts  0.5 s');
+    expect(failed.text).toContain('FAILED  ruby_tests:machine_keeps\n    Expected ruby at 1, 2, 1');
+    expect(failed.text).toContain("failed, but needn't pass  ruby_tests:machine_glows");
+    expect(failed.text).toContain('The mod registered 2 items and 1 block: ruby:ruby, ruby:crusher.');
+    expect(failed.text).toContain('the project: remark: The mod registers the item ruby:ruby');
+    expect(failed.text).toContain('12:00:00 ERROR ruby_tests:machine_keeps failed!');
+
+    expect(await world({ outcome: 'passed', tests: [{ name: 'a', ok: true, required: true }] })).toMatchObject({ result: '1 of 1 test passed' });
+    expect((await world({ outcome: 'passed', tests: [{ name: 'a', ok: true, required: true }] })).failed).toBe(false);
+    expect(await world({ outcome: 'crashed' })).toMatchObject({ failed: true, result: 'The server crashed' });
+    expect(await world({ outcome: 'none' })).toMatchObject({ failed: true, text: expect.stringContaining('@GameTest') });
+    // Tests that don't build, and a mod that doesn't.
+    const unbuilt = await world({ problems: [{ file: 'src/test/java/T.java', line: 4, error: true, text: 'Syntax error' }] });
+    expect(unbuilt).toMatchObject({ failed: true, result: '1 mistake in the tests', text: expect.stringContaining('src/test/java/T.java:4: error: Syntax error') });
+    expect(await world({ build: { ok: false, problems: [{ file: 'src/main/java/A.java', line: 1, error: true, text: 'no' }], seconds: 1 } })).toMatchObject({ failed: true, text: expect.stringContaining('no server was started') });
+    // What stands in the way is told as it is, for the AI to pass on.
+    const refused = await runTool('test_in_world', {}, bench(dir, { worldTest: async () => { throw new Error('Add Fabric API to the instance first.'); } }), never);
+    expect(refused).toMatchObject({ failed: true, text: 'Add Fabric API to the instance first.' });
   });
 
   it('says what a call is doing once it knows enough of it', () => {

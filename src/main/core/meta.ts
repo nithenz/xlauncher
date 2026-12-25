@@ -42,7 +42,7 @@ export interface VersionJson {
   arguments?: { game?: Argument[]; jvm?: Argument[]; 'default-user-jvm'?: Argument[] };
   assets?: string;
   assetIndex?: Artifact & { id: string; totalSize?: number };
-  downloads?: { client?: Artifact };
+  downloads?: { client?: Artifact; server?: Artifact };
   javaVersion?: { component: string; majorVersion: number };
   libraries: Library[];
   logging?: { client?: { argument: string; file: Artifact & { id: string } } };
