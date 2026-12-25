@@ -326,6 +326,26 @@ describe('what the AI can reach', () => {
     expect(describeCall('read_guide', { chapter: 'armor_and_tools' })).toMatchObject({ title: 'Reading the guide on armor and tools' });
   });
 
+  it("draws a model of the mod's for the AI to look at, from the mod's own files first", async () => {
+    const at = bench(dir, { reference: async () => ({ search: async () => ({ paths: [], total: 0 }), read: async () => undefined, family: async () => undefined, has: async () => false }) });
+    await runTool('draw_texture', { path: 'src/main/resources/assets/ruby/textures/block/ruby_block.png', palette: { r: '#c0392b' }, rows: ['rr', 'rr'] }, at, never);
+    await runTool('write_file', { path: 'src/main/resources/assets/ruby/models/block/ruby_block.json', content: JSON.stringify({ textures: { all: 'ruby:block/ruby_block' }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: { texture: '#all' }, north: { texture: '#all' }, east: { texture: '#side' } } }] }) }, at, never);
+    const shown = await runTool('preview_model', { model: 'ruby:block/ruby_block' }, at, never);
+    expect(shown.pictures).toHaveLength(1);
+    expect(pngSize(shown.pictures![0]!)).toEqual({ width: 256, height: 256 });
+    expect(shown).toMatchObject({ failed: true, result: "1 thing it couldn't draw", text: expect.stringContaining('"#side", which it gives no picture for') });
+    expect(shown.text).toContain('the north side on the right');
+    expect(await runTool('preview_model', { model: 'ruby:block/nothing' }, at, never)).toMatchObject({ failed: true, text: expect.stringContaining('no model ruby:block/nothing') });
+    // A name can't lead out of the mod's files.
+    await writeFile(join(dir, 'outside.json'), '{}');
+    for (const model of ['ruby:../../../../../outside', '../outside', '/etc/passwd', 'ruby:block\\x']) {
+      const refused = await runTool('preview_model', { model }, at, never);
+      expect(refused.failed).toBe(true);
+      expect(refused.pictures).toBeUndefined();
+    }
+    expect(describeCall('preview_model', { model: 'ruby:block/ruby_block' })).toMatchObject({ title: 'Looking at the model ruby:block/ruby_block' });
+  });
+
   it('says what a call is doing once it knows enough of it', () => {
     expect(describeCall('write_file', {}, false)).toBeUndefined();
     expect(describeCall('write_file', { path: 'src/A.java' }, false)).toEqual({ tool: 'write_file', title: 'Writing src/A.java', file: 'src/A.java' });

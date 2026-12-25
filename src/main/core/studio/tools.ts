@@ -6,6 +6,7 @@ import { describeClass } from './classfile';
 import type { Decompiled } from './decompile';
 import { CHAPTERS, chapterList } from './guides';
 import { color, encodePng, enlarge, pngSize } from './png';
+import { previewModel } from './preview';
 import type { Reference } from './reference';
 
 /**
@@ -398,6 +399,34 @@ const SPECS: Record<StudioTool, Spec> = {
         text: `Drew ${file.name}, ${width} by ${height} pixels. This is it${times > 1 ? `, ${times} times as large` : ''}:`,
         pictures: [encodePng(enlarge(picture, times))],
         result: `${width} × ${height}`,
+      };
+    },
+  },
+
+  preview_model: {
+    description: "Draws a block or item model the way the game's inventory shows it, and answers with the picture: the model's boxes with their textures, seen from above and from one corner, with the north side on the right and the east side on the left. A flat item comes back as its layers. Use it after you write a model, to see that every side has the texture you meant and the boxes are where they should be. It draws the mod's own models and the game's, so you can look at one of the game's first. It shows no tints such as the green of grass, no animation, and nothing for what the game draws in code.",
+    properties: { model: { type: 'string', description: 'The model as files name it, such as ruby:block/crusher for assets/ruby/models/block/crusher.json, or minecraft:block/furnace.' } },
+    required: ['model'],
+    title: (input) => `Looking at the model ${typeof input.model === 'string' ? input.model.trim().slice(0, 60) : ''}`.trim(),
+    run: async (input, bench, signal) => {
+      const model = text(input, 'model', 'the name of a model, such as ruby:block/crusher').trim().replace(/\.json$/, '');
+      if (!/^([a-z0-9_.-]+:)?[a-z0-9_.\/-]+$/.test(model) || model.split(/[:/]/).includes('..')) throw new ToolError(`${model} isn't the name of a model. One is written as files write it, such as ruby:block/crusher.`);
+      const read = async (path: string) => {
+        // The mod's own files count before the game's, as they do in the game.
+        for (const from of ['src/main/resources', 'src/client/resources']) {
+          const file = await inside(bench.project.folder, `${from}/${path}`).catch(() => undefined);
+          const data = file && (await readFile(file.path).catch(() => undefined));
+          if (data) return data;
+        }
+        return (await bench.reference(signal)).read(path);
+      };
+      const preview = await previewModel(model, read);
+      if (!preview) throw new ToolError(`There is no model ${model}: neither the mod nor what it is built against has assets/${model.includes(':') ? model.replace(':', '/models/') : `minecraft/models/${model}`}.json, or it isn't valid JSON.`);
+      return {
+        text: [`This is ${model}${preview.kind === 'flat' ? ', a flat item, as its layers one over the other' : ", as an inventory shows it: the top, the north side on the right and the east side on the left"}.`, ...preview.notes].join('\n'),
+        pictures: [encodePng(preview.picture)],
+        failed: preview.notes.length > 0 || undefined,
+        result: preview.notes.length ? count(preview.notes.length, 'thing', 'things') + " it couldn't draw" : preview.kind === 'flat' ? 'A flat item' : 'Drawn',
       };
     },
   },
