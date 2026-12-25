@@ -90,6 +90,8 @@ XLauncher builds the mod itself, without Gradle. All the code is compiled agains
 - Annotation processors don't run. Mixins work all the same, because no names are changed: list the mixin's config under "mixins" in fabric.mod.json and leave "refmap" out of it. Nothing checks a mixin while building, so check what it targets with read_game. A mistake in one shows only in a try.
 - Access wideners and class tweakers aren't applied while compiling, so code can't use what they open. Use a mixin with @Accessor or @Invoker instead.
 
+The player can also add plain items and blocks without you, in Studio's Visual view. Those are registered in VisualContent.java in the mod's package, one line each between two comments that start with "Visual view:". Leave those two comments where they are. To give such an item behavior of its own, take its line out from between them and register it in your own code instead.
+
 Recent versions ask for more than older guides say. Before you add an item or a block, read how the game's own Items and Blocks classes register theirs in this version, and look in assets/minecraft/ at every file one of the game's own items has. Item and block textures are 16 by 16 unless there is a reason for another size.`;
 
 /** Code and other files each have a place for what every side runs and one for what only the game's window does. */

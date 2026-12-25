@@ -13,6 +13,7 @@ import {
   ArrowIcon, Chunk, Key, PlayFilledIcon, PlusIcon, Segmented, StopFilledIcon, useAdvanced, useEscape, useLoad, useOpenFolder, worldColor,
 } from '../ui';
 import { Building } from './Library';
+import { Visual } from './StudioVisual';
 
 const instanceOf = (project: StudioProject | undefined) => (s: { instances: Instance[] }) => s.instances.find((i) => i.id === project?.instanceId);
 /** The job that builds a project, while there is one. */
@@ -116,6 +117,7 @@ function Stage({ project }: { project: StudioProject }) {
   const working = run?.state === 'running';
   // What the AI did, until a build or a try comes after it. Once there are both, either can be picked.
   const shown = run && !cannot && picked !== 'build' ? 'ai' : 'build';
+  const view = useStore((s) => s.studioView);
   useEffect(() => void loadStudioRun(project.id), [project.id]);
   const pick = run && !cannot && (built || busy) ? (
     <Segmented
@@ -123,8 +125,33 @@ function Stage({ project }: { project: StudioProject }) {
       onChange={(to) => useStore.setState((s) => ({ studioShown: { ...s.studioShown, [project.id]: to } }))}
     />
   ) : null;
+  const views = (
+    <Segmented
+      label="View" className="small studio-view" value={view} options={[{ value: 'prompt', label: 'Prompt' }, { value: 'visual', label: 'Visual' }]}
+      onChange={(to) => useStore.setState({ studioView: to })}
+    />
+  );
+  if (view === 'visual') {
+    // A build or a try shows how it goes in the other view, so starting one goes there.
+    const start = (doing: 'building' | 'trying') => {
+      useStore.setState({ studioView: 'prompt' });
+      void runStudio(project.id, doing);
+    };
+    return (
+      <div className="stage-visual in-world" style={worldColor(scene)}>
+        <Visual project={project} bar={(
+          <>
+            <button type="button" className="btn small" disabled={!!cannot || !!busy || working || phase !== 'idle'} onClick={() => start('building')}>Build</button>
+            <button type="button" className="btn small" disabled={!!cannot || !!busy || working || phase !== 'idle'} onClick={() => start('trying')}>Try in game<PlayFilledIcon /></button>
+            {views}
+          </>
+        )} />
+      </div>
+    );
+  }
   return (
     <main className="stage in-world" style={worldColor(scene)}>
+      {views}
       <div className="stage-art"><div className="rise"><div className="float"><Chunk scene={scene} /></div></div></div>
       <div className="stage-info">
         <h1 style={{ fontSize: titleSize(project.name, 76) }}><span>{project.name}</span></h1>

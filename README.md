@@ -163,7 +163,7 @@ A program is never asked anything. Where the window would show a file dialog, it
 
 Studio is where mods are made. It keeps a mod's files, builds them and tries the mod in the game. An AI can write the mod from a description: see [The AI](#the-ai).
 
-The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. Under a mod is the place to say what it should do, and above that what the AI is doing about it, the mistakes that keep the mod from building, or what the game said when it crashed. The same from the command line:
+The Studio tab lists the mods, starts new ones, and has a button to build a mod and one to try it in the game. A mod has two views there: Prompt, and [Visual](#the-visual-view). In Prompt, under a mod is the place to say what it should do, and above that what the AI is doing about it, the mistakes that keep the mod from building, or what the game said when it crashed. The same from the command line:
 
 ```bash
 xlmc studio new "Ruby Mod" --instance "Petal Creek"
@@ -205,7 +205,19 @@ xlmc studio ask "Ruby Mod" "Add a ruby: an item with its own texture, and a reci
 - **When Anthropic's safeguards hold a request back**, Anthropic passes it on to another Claude model by itself where it can, instead of refusing. The run then says which model answered.
 - **For other programs**, a request is `startStudioRun`, and how it goes arrives as `studioRun` events: each step as it starts and ends, what the AI is saying, and the tokens used. What was asked before is kept in `ai.json` in the project's folder.
 
-The code is in `src/main/core/studio/`: `agent.ts` is the loop, `tools.ts` what the AI can do, and `anthropic.ts` the only file that talks to Anthropic.
+### The Visual view
+
+A mod's page in the Studio tab has two views. Prompt is the one where the mod is described. Visual shows what the mod has: its items, blocks, recipes and textures.
+
+- **It reads the mod's files** every time, so it shows what the AI wrote and what you changed by hand just as well as what was made there. It looks again when the AI is done and when the window comes back to the front.
+- **Names and textures** can be changed for any item or block. A texture is drawn on a grid, with a pencil, an eraser, a fill and a color picker, and nothing is written until Save.
+- **Recipes** for the crafting grid, the furnaces, the campfire and the stonecutter can be added, changed and removed. What goes in is named by its id, such as `minecraft:diamond`. The field offers the mod's own items, and the game's once the mod was built.
+- **New items and blocks** are plain ones: an item to craft with, a solid block that drops itself. Each gets the files the game asks for and one line in `VisualContent.java`, between two marked comments. Anything with behavior of its own is for the AI or for your own code. They aren't in the creative inventory, so get them with `/give` or a recipe.
+- **What it doesn't understand stays.** A change touches one file, and only the part of it the view shows: the other fields of a recipe and the other translations are written back as they were. A recipe of a kind it doesn't know is shown as text and left alone, a file that isn't valid JSON is never written over, and of the mod's code only the marked lines of that one file change.
+- **While the AI works** on a mod or a build is going on, the view only shows.
+- **For other programs**: `studioVisual` reads, and `changeStudioVisual` makes one change, such as `xlmc call changeStudioVisual <project id> '{"type":"add","kind":"item","name":"Ruby"}'`.
+
+The code is in `src/main/core/studio/`: `visual.ts` is what the Visual view reads and writes, `agent.ts` is the AI's loop, `tools.ts` what the AI can do, and `anthropic.ts` the only file that talks to Anthropic.
 
 ## Where things are
 
